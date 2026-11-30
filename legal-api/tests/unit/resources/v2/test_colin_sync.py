@@ -16,6 +16,8 @@
 import copy
 from http import HTTPStatus
 
+import pytest
+
 from sqlalchemy import text
 
 from business_model.models import Business, Filing, PartyRole
@@ -76,7 +78,7 @@ def test_get_internal_filings(session, client, jwt):
     assert filing4.status == Filing.Status.DRAFT.value
     # error with no colin_event_ids
     assert filing5.status == Filing.Status.PAID.value
-    # completed correction with no colin_event_ids (returned so colin-api's 501 blocks the coop's sync)
+    # completed coop correction with no colin relevant changes
     assert filing6.status == Filing.Status.COMPLETED.value
 
     # test endpoint returned the completed filings with no colin id set
@@ -84,9 +86,10 @@ def test_get_internal_filings(session, client, jwt):
                     headers=create_header(jwt, [COLIN_SVC_ROLE]))
     assert rv.status_code == HTTPStatus.OK
     filings = rv.json.get('filings')
-    assert len(filings) == 2
+    assert len(filings) == 1
     assert filings[0]['filingId'] == filing1.id
-    assert filings[1]['filingId'] == filing6.id
+    # the no-op coop correction is marked lear_only instead of blocking the coop's sync
+    assert Filing.find_by_id(filing6.id).lear_only
 
 
 def test_get_internal_filings_backfills_business_fields(session, client, jwt):
@@ -124,6 +127,24 @@ def test_get_internal_filings_marks_no_op_correction_lear_only(session, client, 
     assert all(f['filingId'] != filing.id for f in rv.json.get('filings'))
     filing = Filing.find_by_id(filing.id)
     assert filing.lear_only
+
+
+def test_get_internal_filings_marks_coop_comment_only_correction_lear_only(session, client, jwt):
+    """Assert a coop comment only correction is marked lear_only, colin has no coop filing for it."""
+    identifier = 'CP7654323'
+    b = factory_business(identifier, entity_type=Business.LegalTypes.COOP.value)
+    factory_business_mailing_address(b)
+    correction = copy.deepcopy(CORRECTION_AR)
+    correction['filing']['correction']['commentOnly'] = True
+    filing = factory_completed_filing(b, correction)
+    filing._meta_data = {'commentOnly': True}
+    filing.save()
+
+    rv = client.get('/api/v2/businesses/internal/filings',
+                    headers=create_header(jwt, [COLIN_SVC_ROLE]))
+    assert rv.status_code == HTTPStatus.OK
+    assert all(f['filingId'] != filing.id for f in rv.json.get('filings'))
+    assert Filing.find_by_id(filing.id).lear_only
 
 
 def test_patch_internal_filings(session, client, jwt):
@@ -198,11 +219,14 @@ def test_post_colin_last_update(session, client, jwt):
     assert rv.json == {'maxId': colin_id}
 
 
-def test_get_completed_filings_for_colin_corps_correction(session, client, jwt):
-    """Assert that corps corrections are returned as expected."""
+@pytest.mark.parametrize('identifier, legal_type', [
+    ('BC7654321', Business.LegalTypes.COMP.value),
+    ('CP7654321', Business.LegalTypes.COOP.value),
+])
+def test_get_completed_filings_for_colin_corps_correction(session, client, jwt, identifier, legal_type):
+    """Assert that corps and coop director corrections are returned as expected."""
     # setup
-    identifier = 'BC7654321'
-    b = factory_business(identifier=identifier, entity_type=Business.LegalTypes.COMP.value)
+    b = factory_business(identifier=identifier, entity_type=legal_type)
     factory_business_mailing_address(b)
 
     correction_cod = copy.deepcopy(CORRECTION_COL)

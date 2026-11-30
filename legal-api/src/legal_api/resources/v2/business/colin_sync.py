@@ -71,11 +71,11 @@ def get_completed_filings_for_colin():
         if filing.filing_type in COLIN_PARTY_SHAPE_FILING_TYPES:
             _convert_relationships_to_parties(filing_json["filing"].get(filing.filing_type) or {})
 
-        if filing.filing_type == "correction" and business.legal_type != Business.LegalTypes.COOP.value:
+        if filing.filing_type == "correction":
             try:
                 set_correction_flags(filing_json, filing)
                 inner_filing_json = filing_json["filing"].get(filing.filing_type, {})
-                if not _has_colin_relevant_correction(filing, filing_json):
+                if not _has_colin_relevant_correction(filing, filing_json, business.legal_type):
                     # nothing to sync - colin-api would reject it with 'No filing created' on every run
                     current_app.logger.info(
                         f"correction: filingId={filing.id} has no COLIN relevant changes - marking lear_only")
@@ -157,11 +157,16 @@ def _get_initial_filing_json(filing: Filing, business: Business):
     return filing_json
 
 
-def _has_colin_relevant_correction(filing: Filing, filing_json: dict) -> bool:
+def _has_colin_relevant_correction(filing: Filing, filing_json: dict, legal_type: str) -> bool:
     """Return whether the correction changes anything the colin-api can create a filing for."""
+    correction_json = filing_json["filing"].get("correction", {})
+    if legal_type == Business.LegalTypes.COOP.value:
+        # colin has no coop correction filing, colin-api sends office/director changes as OTADD/OTCDR;
+        # names, association type, rules, memorandum, resolutions and comment only stay in lear
+        return any(correction_json.get(flag) for flag in ("officeChanged", "partyChanged"))
+
     colin_correction_flags = ("nameChanged", "nameTranslationsChanged", "officeChanged",
                               "partyChanged", "resolutionChanged", "shareChanged", "commentOnly")
-    correction_json = filing_json["filing"].get("correction", {})
     return ((filing.meta_data or {}).get("commentOnly", False)
             or filing_json["filing"]["header"].get("correctionBenStatement", False)
             or any(correction_json.get(flag) for flag in colin_correction_flags))
