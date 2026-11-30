@@ -29,6 +29,9 @@ on:
 
 jobs:
   business-entity-bn-cd:
+    permissions:
+      contents: write
+      id-token: write
     uses: bcgov/bcregistry-sre/.github/workflows/backend-job-cd.yaml@main
     with:
       target: ${{ inputs.target }}
