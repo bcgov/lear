@@ -87,9 +87,9 @@ def test_coop_director_correction_without_comment(mocker):
     {'nameChanged': True},
     {'shareChanged': True, 'resolutionChanged': True},
 ])
-def test_coop_correction_without_colin_changes(mocker, body):
+def test_coop_correction_without_colin_changes(app, mocker, body):
     """Assert coop name/share/comment only corrections create no colin filing."""
-    with pytest.raises(GenericException) as err:
+    with app.app_context(), pytest.raises(GenericException) as err:
         _correction(mocker, Business.TypeCodes.COOP.value, body)
     assert 'No filing created' in err.value.error
 
@@ -106,9 +106,9 @@ def test_corps_correction_keeps_co_codes(mocker):
     assert ledger_texts == []
 
 
-def test_unsupported_legal_type(mocker):
+def test_unsupported_legal_type(app, mocker):
     """Assert other legal types are still rejected."""
     mocker.patch.dict(Filing.USERS, {'SP': 'FIRMS'})
-    with pytest.raises(GenericException) as err:
+    with app.app_context(), pytest.raises(GenericException) as err:
         _correction(mocker, 'SP', {'officeChanged': True})
     assert 'only implemented for CORPS and COOP' in err.value.error
