@@ -176,7 +176,10 @@ class Filing:  # pylint: disable=too-many-instance-attributes;
             'CORPS_DIRECTOR': 'CO_DI',
             'CORPS_OFFICE': 'CO_RR',  # registered and record offices
             'CORPS_SHARE': 'CO_SS',
-            'CORPS_COMMENT_ONLY': 'CO_LI'  # Called local correction (adding a comment only)
+            'CORPS_COMMENT_ONLY': 'CO_LI',  # Called local correction (adding a comment only)
+            # COLIN has no coop correction filing, send them as the change filings coops already use
+            'COOP_OFFICE': 'OTADD',
+            'COOP_DIRECTOR': 'OTCDR'
         },
         'specialResolution': {
             'type_code_list': ['OTSPE'],
@@ -2187,6 +2190,14 @@ class Filing:  # pylint: disable=too-many-instance-attributes;
         return filing.event_id
 
     @classmethod
+    def _insert_coop_correction_ledger_text(cls, cursor, filing: Filing, change_text: str):
+        """Add a ledger note marking a coop change filing as a lear correction."""
+        text = f'Correction: {change_text}'
+        if comment := filing.body.get('comment'):
+            text = f'{text} {comment}'
+        cls._insert_ledger_text(cursor, filing, text)
+
+    @classmethod
     def add_correction_filings(cls, con, filing: Filing) -> list:
         """Create correction filings."""
         try:
@@ -2202,12 +2213,16 @@ class Filing:  # pylint: disable=too-many-instance-attributes;
             sub_type = None
             if legal_type in Business.CORPS:
                 sub_type = 'CORPS'
+            elif legal_type == Business.TypeCodes.COOP.value:
+                sub_type = 'COOP'
             else:
                 raise GenericException(
-                    'Correction is only implemented for CORPS',
+                    'Correction is only implemented for CORPS and COOP',
                     HTTPStatus.NOT_IMPLEMENTED)
+            is_coop = sub_type == 'COOP'
 
-            if filing.body.get('nameChanged') or filing.body.get('nameTranslationsChanged'):
+            # coop names, shares and comment only corrections have no colin filing (legal-api marks them lear_only)
+            if not is_coop and (filing.body.get('nameChanged') or filing.body.get('nameTranslationsChanged')):
                 filing_type_code = Filing.FILING_TYPES[filing.filing_type][f'{sub_type}_NAME']
                 event_id = cls._process_name_correction(cursor, filing, corp_num, filing_type_code)
 
@@ -2218,6 +2233,8 @@ class Filing:  # pylint: disable=too-many-instance-attributes;
             if filing.body.get('officeChanged'):
                 filing_type_code = Filing.FILING_TYPES[filing.filing_type][f'{sub_type}_OFFICE']
                 event_id = cls._process_office_correction(cursor, filing, corp_num, filing_type_code)
+                if is_coop:
+                    cls._insert_coop_correction_ledger_text(cursor, filing, 'Change of address.')
 
                 filings_added.append({'event_id': event_id,
                                       'filing_type': filing.filing_type,
@@ -2226,12 +2243,14 @@ class Filing:  # pylint: disable=too-many-instance-attributes;
             if filing.body.get('partyChanged'):
                 filing_type_code = Filing.FILING_TYPES[filing.filing_type][f'{sub_type}_DIRECTOR']
                 event_id = cls._process_director_correction(cursor, business, filing, corp_num, filing_type_code)
+                if is_coop:
+                    cls._insert_coop_correction_ledger_text(cursor, filing, 'Director change.')
 
                 filings_added.append({'event_id': event_id,
                                       'filing_type': filing.filing_type,
                                       'filing_sub_type': None})
 
-            if filing.body.get('shareChanged') or filing.body.get('resolutionChanged'):
+            if not is_coop and (filing.body.get('shareChanged') or filing.body.get('resolutionChanged')):
                 filing_type_code = Filing.FILING_TYPES[filing.filing_type][f'{sub_type}_SHARE']
                 event_id = cls._process_share_correction(cursor, filing, corp_num, filing_type_code)
 
@@ -2240,7 +2259,8 @@ class Filing:  # pylint: disable=too-many-instance-attributes;
                                       'filing_sub_type': None})
 
             # only comment added or running BEN correction statement job
-            if bool(filing.body.get('commentOnly', False)) or bool(filing.header.get('correctionBenStatement', False)):
+            if not is_coop and (bool(filing.body.get('commentOnly', False)) or
+                                bool(filing.header.get('correctionBenStatement', False))):
                 filing_type_code = Filing.FILING_TYPES[filing.filing_type][f'{sub_type}_COMMENT_ONLY']
                 event_id = cls._process_comment_correction(cursor, filing, corp_num, filing_type_code)
 
