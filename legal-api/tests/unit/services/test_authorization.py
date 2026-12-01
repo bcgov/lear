@@ -4336,11 +4336,12 @@ def test_auth_v2_denied(monkeypatch, app, jwt, caplog, test_name, flag_on, is_au
     ('gate_on_placeholder_zero', True, '0', None, None),
     ('gate_on_placeholder_undefined', True, 'undefined', None, None),
     ('gate_on_placeholder_null', True, 'null', None, None),
-    ('gate_on_linking_key', True, '2468', 'test-linking-key', None),
+    ('gate_on_linking_key', True, '2468', 'test-linking-key', '2468'),
+    ('gate_off_linking_key', False, '2468', 'test-linking-key', None),
 ])
 def test_authorized_scopes_to_account(monkeypatch, app, jwt, requests_mock,
                                       test_name, flag_on, account_id, linking_key, expected_header):
-    """Assert that only a real Account-Id reaches auth, with the gate on and no linking key."""
+    """Assert that only a real Account-Id reaches auth, with the gate on, with or without a linking key."""
     from legal_api.services import authz
     monkeypatch.setattr(authz, 'is_new_feature_enabled', lambda feature: flag_on)
     auth_mock = requests_mock.get(f"{app.config['AUTH_SVC_URL']}/entities/CP7654321/authorizations",
@@ -4350,6 +4351,7 @@ def test_authorized_scopes_to_account(monkeypatch, app, jwt, requests_mock,
         assert authz.authorized('CP7654321', jwt, ['edit'])
 
     assert auth_mock.last_request.headers.get('Account-Id') == expected_header
+    assert auth_mock.last_request.headers.get('Account-Linking-Key') == linking_key
 
 
 @pytest.mark.parametrize('test_name, flag_on, expected_log', [

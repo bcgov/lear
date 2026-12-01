@@ -1974,7 +1974,9 @@ def test_create_invoice_forwards_account_linking_key(session, requests_mock, cli
 @pytest.mark.parametrize('test_name, role, feature_on, account_id, linking_key, expected_account', [
     ('public_user', PUBLIC_USER, True, '12345', None, '12345'),
     ('public_user_feature_off', PUBLIC_USER, False, '12345', None, None),
-    ('public_user_linking_key', PUBLIC_USER, True, '12345', 'test-linking-key', None),
+    ('public_user_linking_key', PUBLIC_USER, True, '12345', 'test-linking-key', '12345'),
+    ('public_user_linking_key_feature_off', PUBLIC_USER, False, '12345', 'test-linking-key', None),
+    ('staff_linking_key', STAFF_ROLE, True, '12345', 'test-linking-key', None),
     ('public_user_placeholder_account', PUBLIC_USER, True, '0', None, None),
     ('staff', STAFF_ROLE, True, '12345', None, None),
     ('system', SYSTEM_ROLE, True, '12345', None, None),
