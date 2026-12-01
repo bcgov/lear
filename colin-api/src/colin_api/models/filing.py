@@ -176,7 +176,10 @@ class Filing:  # pylint: disable=too-many-instance-attributes;
             'CORPS_DIRECTOR': 'CO_DI',
             'CORPS_OFFICE': 'CO_RR',  # registered and record offices
             'CORPS_SHARE': 'CO_SS',
-            'CORPS_COMMENT_ONLY': 'CO_LI'  # Called local correction (adding a comment only)
+            'CORPS_COMMENT_ONLY': 'CO_LI',  # Called local correction (adding a comment only)
+            # COLIN has no coop correction filing, send them as the change filings coops already use
+            'COOP_OFFICE': 'OTADD',
+            'COOP_DIRECTOR': 'OTCDR'
         },
         'specialResolution': {
             'type_code_list': ['OTSPE'],
@@ -2187,74 +2190,77 @@ class Filing:  # pylint: disable=too-many-instance-attributes;
         return filing.event_id
 
     @classmethod
+    def _insert_coop_correction_ledger_text(cls, cursor, filing: Filing, change_text: str):
+        """Add a ledger note marking a coop change filing as a lear correction."""
+        text = f'Correction: {change_text}'
+        if comment := filing.body.get('comment'):
+            text = f'{text} {comment}'
+        cls._insert_ledger_text(cursor, filing, text)
+
+    @classmethod
+    def _add_corps_correction_events(cls, cursor, filing: Filing, business: dict, corp_num: str) -> list:
+        """Create the CO_ correction filings for a corp, return their event ids."""
+        codes = Filing.FILING_TYPES['correction']
+        body = filing.body
+        event_ids = []
+        if body.get('nameChanged') or body.get('nameTranslationsChanged'):
+            event_ids.append(cls._process_name_correction(cursor, filing, corp_num, codes['CORPS_NAME']))
+        if body.get('officeChanged'):
+            event_ids.append(cls._process_office_correction(cursor, filing, corp_num, codes['CORPS_OFFICE']))
+        if body.get('partyChanged'):
+            event_ids.append(
+                cls._process_director_correction(cursor, business, filing, corp_num, codes['CORPS_DIRECTOR']))
+        if body.get('shareChanged') or body.get('resolutionChanged'):
+            event_ids.append(cls._process_share_correction(cursor, filing, corp_num, codes['CORPS_SHARE']))
+        # only comment added or running BEN correction statement job
+        if body.get('commentOnly', False) or filing.header.get('correctionBenStatement', False):
+            event_ids.append(cls._process_comment_correction(cursor, filing, corp_num, codes['CORPS_COMMENT_ONLY']))
+        return event_ids
+
+    @classmethod
+    def _add_coop_correction_events(cls, cursor, filing: Filing, business: dict, corp_num: str) -> list:
+        """Create the change filings colin takes from coops for a coop correction, return their event ids.
+
+        Colin has no coop correction filing, so office and director corrections go over as OTADD/OTCDR with a
+        ledger note. Names, association type, rules, memorandum and comment only stay in lear (lear_only).
+        """
+        codes = Filing.FILING_TYPES['correction']
+        event_ids = []
+        if filing.body.get('officeChanged'):
+            event_ids.append(cls._process_office_correction(cursor, filing, corp_num, codes['COOP_OFFICE']))
+            cls._insert_coop_correction_ledger_text(cursor, filing, 'Change of address.')
+        if filing.body.get('partyChanged'):
+            event_ids.append(
+                cls._process_director_correction(cursor, business, filing, corp_num, codes['COOP_DIRECTOR']))
+            cls._insert_coop_correction_ledger_text(cursor, filing, 'Director change.')
+        return event_ids
+
+    @classmethod
     def add_correction_filings(cls, con, filing: Filing) -> list:
         """Create correction filings."""
         try:
-            filings_added = []
-
             legal_type = filing.business.corp_type
             corp_num = filing.business.corp_num
 
-            filing.user_id = Filing.USERS[legal_type]
-            business = filing.business.as_dict()
-            cursor = con.cursor()
-
-            sub_type = None
             if legal_type in Business.CORPS:
-                sub_type = 'CORPS'
+                add_events = cls._add_corps_correction_events
+            elif legal_type == Business.TypeCodes.COOP.value:
+                add_events = cls._add_coop_correction_events
             else:
                 raise GenericException(
-                    'Correction is only implemented for CORPS',
+                    'Correction is only implemented for CORPS and COOP',
                     HTTPStatus.NOT_IMPLEMENTED)
 
-            if filing.body.get('nameChanged') or filing.body.get('nameTranslationsChanged'):
-                filing_type_code = Filing.FILING_TYPES[filing.filing_type][f'{sub_type}_NAME']
-                event_id = cls._process_name_correction(cursor, filing, corp_num, filing_type_code)
-
-                filings_added.append({'event_id': event_id,
-                                      'filing_type': filing.filing_type,
-                                      'filing_sub_type': None})
-
-            if filing.body.get('officeChanged'):
-                filing_type_code = Filing.FILING_TYPES[filing.filing_type][f'{sub_type}_OFFICE']
-                event_id = cls._process_office_correction(cursor, filing, corp_num, filing_type_code)
-
-                filings_added.append({'event_id': event_id,
-                                      'filing_type': filing.filing_type,
-                                      'filing_sub_type': None})
-
-            if filing.body.get('partyChanged'):
-                filing_type_code = Filing.FILING_TYPES[filing.filing_type][f'{sub_type}_DIRECTOR']
-                event_id = cls._process_director_correction(cursor, business, filing, corp_num, filing_type_code)
-
-                filings_added.append({'event_id': event_id,
-                                      'filing_type': filing.filing_type,
-                                      'filing_sub_type': None})
-
-            if filing.body.get('shareChanged') or filing.body.get('resolutionChanged'):
-                filing_type_code = Filing.FILING_TYPES[filing.filing_type][f'{sub_type}_SHARE']
-                event_id = cls._process_share_correction(cursor, filing, corp_num, filing_type_code)
-
-                filings_added.append({'event_id': event_id,
-                                      'filing_type': filing.filing_type,
-                                      'filing_sub_type': None})
-
-            # only comment added or running BEN correction statement job
-            if bool(filing.body.get('commentOnly', False)) or bool(filing.header.get('correctionBenStatement', False)):
-                filing_type_code = Filing.FILING_TYPES[filing.filing_type][f'{sub_type}_COMMENT_ONLY']
-                event_id = cls._process_comment_correction(cursor, filing, corp_num, filing_type_code)
-
-                filings_added.append({'event_id': event_id,
-                                      'filing_type': filing.filing_type,
-                                      'filing_sub_type': None})
-
-            if not filings_added:  # if no filing created
+            filing.user_id = Filing.USERS[legal_type]
+            event_ids = add_events(con.cursor(), filing, filing.business.as_dict(), corp_num)
+            if not event_ids:  # if no filing created
                 raise GenericException(  # pylint: disable=broad-exception-raised
                     f'No filing created for this correction identifier:{corp_num}.',
                     HTTPStatus.NOT_IMPLEMENTED
                 )
 
-            return filings_added
+            return [{'event_id': event_id, 'filing_type': filing.filing_type, 'filing_sub_type': None}
+                    for event_id in event_ids]
 
         except Exception as err:
             # something went wrong, roll it all back
