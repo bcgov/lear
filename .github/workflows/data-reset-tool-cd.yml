@@ -24,6 +24,8 @@ env:
 
 jobs:
   data-reset-tool-cd-by-push:
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
 
     if: github.event_name == 'push' && github.repository == 'bcgov/lear'
@@ -72,6 +74,8 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 
   data-reset-tool-cd-by-dispatch:
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
 
     if: github.event_name == 'workflow_dispatch' && github.repository == 'bcgov/lear'
