@@ -708,9 +708,13 @@ WITH allowed_event_file_codes(code) AS (
     ('FILE_AM_LI'),
     ('FILE_AM_RM'),
     ('FILE_AM_SS'),
+    ('FILE_CONVL'),
+    ('FILE_TRANS'),
     ('ADCORP_NULL'),
     ('ADMIN_NULL'),
     ('SYSDF_NULL'),
+    ('CONVICORP_NULL'),
+    
     -- Skipped events/filing types
     ('FILE_COGS1'),
     ('FILE_CHGJU'),
