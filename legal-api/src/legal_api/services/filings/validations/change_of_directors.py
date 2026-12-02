@@ -243,7 +243,8 @@ def validate_directors_ids(business: Business, cod: dict) -> list:
 
     Rules:
     - Appointed directors are new and need no officer.id.
-    - Every other director must have officer.id, as an integer.
+    - Directors with no actions are unchanged; the filer ignores them, so they are not checked.
+    - Every other director must have officer.id, as an integer or a string that casts to one.
     - That id must belong to a director currently active on the business.
     - COLIN-sourced filings carry no party ids; the filer matches those directors by name.
     """
@@ -255,7 +256,8 @@ def validate_directors_ids(business: Business, cod: dict) -> list:
     active_ids = None
 
     for idx, director in enumerate(directors):
-        if "appointed" in director.get("actions", []):
+        actions = director.get("actions") or []
+        if not actions or "appointed" in actions:
             continue
 
         party_id = director.get("officer", {}).get("id")
@@ -268,7 +270,11 @@ def validate_directors_ids(business: Business, cod: dict) -> list:
             })
             continue
 
-        if isinstance(party_id, bool) or not isinstance(party_id, int):
+        try:
+            if isinstance(party_id, bool) or not isinstance(party_id, int | str):
+                raise TypeError
+            party_id = int(party_id)
+        except (TypeError, ValueError):
             msg.append({
                 "error": babel("Director id must be an integer."),
                 "path": path

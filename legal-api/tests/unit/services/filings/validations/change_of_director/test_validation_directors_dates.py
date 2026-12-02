@@ -22,13 +22,13 @@ import pytest
 from freezegun import freeze_time
 
 from business_common.utils import LegislationDatetime, datetime
-from business_model.models import Address, Business, PartyRole
+from business_model.models import Business
 from legal_api.services import flags
 from legal_api.services.filings import validate
 from legal_api.services.filings.validations.change_of_directors import get_cod_date_bounds
 from registry_schemas.example_data import CHANGE_OF_DIRECTORS, FILING_HEADER
-from tests.unit.models import factory_business, factory_party_role
 from tests.unit.services.filings.validations import lists_are_equal
+from tests.unit.services.filings.validations.change_of_director import add_director, setup_business
 
 NOW = datetime(2025, 1, 1, 12, 0, tzinfo=timezone.utc)
 FOUNDING_DATE = NOW - datedelta.YEAR
@@ -39,18 +39,8 @@ LAST_COD_DATE_AFTER_FOUNDING = FOUNDING_DATE + datedelta.MONTH
 def common_setup_cod(identifier: str, actions, cessationDate=None, appointmentDate=None, last_cod_date=LAST_COD_DATE_SAME_AS_FOUNDING):
     """Set up the data for COD director date validation tests: a coop with one active director."""
     identifier = f'{identifier[:2]}{random.randint(1000000, 9999999)}'
-    business = factory_business(identifier, FOUNDING_DATE)
-    business.last_cod_date = last_cod_date
-    business.save()
-
-    address = {'streetAddress': '123 A St', 'addressCity': 'Vancouver', 'addressRegion': 'BC',
-               'addressCountry': 'CA', 'postalCode': 'V5K0A1'}
-    officer = {'firstName': 'Joe', 'lastName': 'Swanson', 'middleInitial': 'P',
-               'partyType': 'person', 'organizationName': ''}
-    role = factory_party_role(Address.create_address(address), Address.create_address(address), officer,
-                              FOUNDING_DATE.date().isoformat(), None, PartyRole.RoleTypes.DIRECTOR)
-    business.party_roles.append(role)
-    business.save()
+    business = setup_business(identifier, FOUNDING_DATE, last_cod_date=last_cod_date)
+    party_id = add_director(business, FOUNDING_DATE.date().isoformat())
 
     f = copy.deepcopy(FILING_HEADER)
     f['filing']['header']['date'] = NOW.date().isoformat()
@@ -65,7 +55,7 @@ def common_setup_cod(identifier: str, actions, cessationDate=None, appointmentDa
     cod["directors"][1]["appointmentDate"] = FOUNDING_DATE.date().isoformat()
     for director in cod["directors"]:
         if "appointed" not in director["actions"]:
-            director["officer"]["id"] = role.party_id
+            director["officer"]["id"] = party_id
     f['filing']['changeOfDirectors'] = cod
 
     return business, f
