@@ -205,13 +205,11 @@ def get_scoped_account_id() -> str | None:
     """Return the Account-Id header when auth and pay lookups must be scoped to that account.
 
     - header missing or a UI placeholder: None
-    - Account-Linking-Key sent: None, the linking key path is left as it was
     - authV2AccountId off: None
+    - Account-Linking-Key sent: still returned, auth validates the key against this (vendor) account
     """
     account_id = (request.headers.get("Account-Id") or "").strip()
     if not account_id or account_id.lower() in PLACEHOLDER_ACCOUNT_IDS:
-        return None
-    if request.headers.get("Account-Linking-Key"):
         return None
     return account_id if is_new_feature_enabled(ACCOUNT_SCOPED_AUTH_FEATURE) else None
 
