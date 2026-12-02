@@ -413,6 +413,12 @@ class Filing:  # pylint: disable=too-many-public-methods
                     and not Filing.redact_submitter(filing.submitter_roles, jwt):
                 submitter_displayname = submitter.display_name or submitter.username
 
+                if filing.submitter_roles == UserRoles.public_user:
+                    firstname = (submitter.firstname or "").strip()
+                    lastname = (submitter.lastname or "").strip()
+
+                    if firstname and lastname:
+                        submitter_displayname = f"{firstname[0].upper()}. {lastname}"
             ledger_filing = {
                 "availableOnPaperOnly": filing.paper_only,
                 "businessIdentifier": business.identifier,
