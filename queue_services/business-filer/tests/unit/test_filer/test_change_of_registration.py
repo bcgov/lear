@@ -257,7 +257,8 @@ def tests_filer_change_of_registration_court_order(app, session, mocker, test_na
     assert final_filing.meta_data.get('courtOrder')['effectOfOrder'] == effect_of_order
 
 
-def tests_filer_proprietor_name_and_address_change(app, session, mocker):
+@pytest.mark.parametrize('to_json_id', [int, str])
+def tests_filer_proprietor_name_and_address_change(app, session, mocker, to_json_id):
     """Assert the worker process the name and address change correctly."""
     identifier = 'FM1234567'
     business = create_entity(identifier, 'SP', 'Test Entity')
@@ -270,7 +271,7 @@ def tests_filer_proprietor_name_and_address_change(app, session, mocker):
 
     filing = copy.deepcopy(SP_CHANGE_OF_REGISTRATION)
     filing['filing']['changeOfRegistration']['contactPoint'] = CONTACT_POINT
-    filing['filing']['changeOfRegistration']['parties'][0]['officer']['id'] = party_id
+    filing['filing']['changeOfRegistration']['parties'][0]['officer']['id'] = to_json_id(party_id)
     filing['filing']['changeOfRegistration']['parties'][0]['officer']['firstName'] = 'New Name'
     filing['filing']['changeOfRegistration']['parties'][0]['officer']['middleInitial'] = 'New Name'
     filing['filing']['changeOfRegistration']['parties'][0]['mailingAddress']['streetAddress'] = 'New Name'
@@ -298,7 +299,11 @@ def tests_filer_proprietor_name_and_address_change(app, session, mocker):
 
     # Check outcome
     business = Business.find_by_internal_id(business_id)
-    party = business.party_roles.all()[0].party
+    party_roles = business.party_roles.all()
+    assert len(party_roles) == 1
+    assert party_roles[0].cessation_date is None
+    party = party_roles[0].party
+    assert party.id == party_id
     assert party.first_name == filing['filing']['changeOfRegistration']['parties'][0]['officer']['firstName'].upper()
     assert party.delivery_address.street ==\
         filing['filing']['changeOfRegistration']['parties'][0]['deliveryAddress']['streetAddress']

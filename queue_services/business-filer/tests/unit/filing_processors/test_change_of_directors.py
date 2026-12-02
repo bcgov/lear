@@ -262,6 +262,44 @@ def test_legacy_directors(app, session, business, filing_factory, existing_direc
     assert business.last_cod_date == effective_date
 
 
+@pytest.mark.parametrize('to_json_id', [int, str])
+def test_legacy_directors_id_int_or_string(app, session, business, filing_factory, existing_director, to_json_id):
+    payload = {'directors': [
+        {
+            'officer': {'firstName': 'Carole', 'lastName': 'Pilbasian', 'id': to_json_id(existing_director.id)},
+            'deliveryAddress': copy.deepcopy(DELIVERY_ADDRESS),
+            'mailingAddress': copy.deepcopy(MAILING_ADDRESS),
+            'appointmentDate': '2020-01-01',
+            'cessationDate': None,
+            'actions': ['nameChanged']
+        }
+    ]}
+
+    _process(session, business, filing_factory, payload)
+
+    directors = _active_directors(business.id)
+    assert len(directors) == 1
+    assert directors[0].party_id == existing_director.id
+    assert directors[0].party.first_name == 'CAROLE'
+
+
+def test_legacy_directors_non_numeric_id_raises(app, session, business, filing_factory, existing_director):
+    payload = {'directors': [
+        {
+            'officer': {'firstName': 'Carole', 'lastName': 'Pilbasian', 'id': 'not-a-party-id'},
+            'deliveryAddress': copy.deepcopy(DELIVERY_ADDRESS),
+            'mailingAddress': copy.deepcopy(MAILING_ADDRESS),
+            'appointmentDate': '2020-01-01',
+            'cessationDate': None,
+            'actions': ['nameChanged']
+        }
+    ]}
+    filing_rec = filing_factory(payload)
+
+    with pytest.raises(QueueException):
+        change_of_directors.process(business, filing_rec, FilingMeta(application_date=effective_date))
+
+
 def test_legacy_directors_empty_actions_noop(app, session, business, filing_factory, existing_director):
     payload = {'directors': [
         {
