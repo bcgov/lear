@@ -207,6 +207,27 @@ def test_validate_cod_relationship_actions(session, test_name, item_idx, actions
     assert lists_are_equal(err.msg, expected_msg)
 
 
+def test_validate_cod_relationship_derived_cease_requires_identifier(session):
+    """Assert a relationship with no actions and no identifier cannot carry a cessation date."""
+    identifier = f'BC{random.randint(1000000, 9999999)}'
+    business = _setup_business(identifier)
+    party_id = _setup_existing_director(business)
+
+    cod = _relationships_cod(party_id)
+    del cod['relationships'][1]['actions']
+    del cod['relationships'][1]['entity']['identifier']
+    filing = _build_filing(identifier, cod)
+
+    err = validate(business, filing)
+
+    assert err is not None
+    assert err.code == HTTPStatus.BAD_REQUEST
+    assert lists_are_equal(err.msg, [{
+        'error': 'An entity identifier is required to change or cease a director.',
+        'path': '/filing/changeOfDirectors/relationships/1/entity/identifier'
+    }])
+
+
 def test_validate_cod_relationships_unknown_identifier(session):
     """Assert an identifier that is not an active director is rejected."""
     identifier = f'BC{random.randint(1000000, 9999999)}'

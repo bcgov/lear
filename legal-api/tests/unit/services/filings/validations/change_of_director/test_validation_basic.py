@@ -13,6 +13,7 @@
 # limitations under the License.
 """Test Change of Director basic validations."""
 import copy
+import random
 from datetime import timezone
 from http import HTTPStatus
 
@@ -21,8 +22,9 @@ import pytest
 from freezegun import freeze_time
 
 from business_common.utils import LegislationDatetime, datetime
-from business_model.models import Business
+from business_model.models import Address, Business, PartyRole
 from legal_api.services.filings import validate
+from tests.unit.models import factory_business, factory_party_role
 from tests.unit.services.filings.validations import lists_are_equal
 from registry_schemas.example_data import CHANGE_OF_DIRECTORS, FILING_HEADER
 
@@ -36,6 +38,23 @@ def assert_schema_rejected(err):
     """Assert the filing was rejected by schema validation."""
     assert err is not None
     assert err.code == HTTPStatus.UNPROCESSABLE_ENTITY
+
+
+def setup_business_with_director(founding_date: datetime) -> tuple[Business, int]:
+    """Create a coop with one active director and return the business and the director's party id."""
+    business = factory_business(f'CP{random.randint(1000000, 9999999)}', founding_date)
+    business.last_cod_date = founding_date
+    business.save()
+
+    address = {'streetAddress': '123 A St', 'addressCity': 'Vancouver', 'addressRegion': 'BC',
+               'addressCountry': 'CA', 'postalCode': 'V5K0A1'}
+    officer = {'firstName': 'Joe', 'lastName': 'Swanson', 'middleInitial': 'P',
+               'partyType': 'person', 'organizationName': ''}
+    role = factory_party_role(Address.create_address(address), Address.create_address(address), officer,
+                              founding_date.date().isoformat(), None, PartyRole.RoleTypes.DIRECTOR)
+    business.party_roles.append(role)
+    business.save()
+    return business, role.party_id
 
 
 @pytest.mark.parametrize(
@@ -112,12 +131,9 @@ def test_validate_cod_basic(session, test_name, now,
                             expected_code, expected_msg):
     """Assert that a basic COD can be validated."""
     # setup
-    identifier = 'CP1234567'
     founding_date = now - datedelta.YEAR
-    business = Business(identifier=identifier,
-                        last_ledger_timestamp=founding_date,
-                        founding_date=founding_date,
-                        last_cod_date=founding_date)
+    business, party_id = setup_business_with_director(founding_date)
+    identifier = business.identifier
 
     # convert 'now' to an effective date with 0 time in the legislation timezone, same as the UI does
     effective_date = LegislationDatetime.as_legislation_timezone(now)
@@ -138,6 +154,8 @@ def test_validate_cod_basic(session, test_name, now,
 
     cod['directors'][0]['mailingAddress'] = mailing_address_1
     cod['directors'][1]['mailingAddress'] = mailing_address_2
+    for director in cod['directors']:
+        director['officer']['id'] = party_id
 
     f['filing']['changeOfDirectors'] = cod
 
@@ -258,15 +276,9 @@ def test_validate_whitespace_cod_address_fields(session, test_name,
     """Validate that directors' address fields cannot contain leading or trailing whitespace."""
     # setup
     now = datetime(2025, 1, 1, tzinfo=timezone.utc)
-    identifier = "CP7654321"
     founding_date = now - datedelta.YEAR
-
-    business = Business(
-        identifier=identifier,
-        last_ledger_timestamp=founding_date,
-        founding_date=founding_date,
-        last_cod_date=founding_date
-    )
+    business, party_id = setup_business_with_director(founding_date)
+    identifier = business.identifier
 
     f = copy.deepcopy(FILING_HEADER)
     f["filing"]["header"]["date"] = now.date().isoformat()
@@ -278,6 +290,8 @@ def test_validate_whitespace_cod_address_fields(session, test_name,
 
     cod['directors'][0]['deliveryAddress'] = delivery_address
     cod['directors'][0]['mailingAddress'] = mailing_address
+    for director in cod['directors']:
+        director['officer']['id'] = party_id
 
     f['filing']['changeOfDirectors'] = cod
 
