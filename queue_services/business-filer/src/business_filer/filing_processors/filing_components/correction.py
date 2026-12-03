@@ -54,6 +54,7 @@ from business_filer.filing_processors.filing_components import (
     update_address,
 )
 from business_filer.filing_processors.filing_components.relationships import (
+    _str_to_int,
     cease_relationships,
     create_relationships,
     update_relationship_addresses,
@@ -494,8 +495,8 @@ def update_parties(business: Business, parties: list, correction_filing_rec: Fil
         return updated
     # Cease the party roles not present in the edit request
     end_date_time = datetime.datetime.now(datetime.UTC)
-    parties_to_update = [party.get("officer").get("id") for party in parties if
-                         party.get("officer").get("id") is not None]
+    parties_to_update = [party_id for party in parties if
+                         (party_id := _str_to_int(party.get("officer").get("id"))) is not None]
     existing_party_roles = PartyRole.get_party_roles(business.id, end_date_time.date())
     for party_role in existing_party_roles:
         # Safety check, skip roles that should not be ceased
@@ -510,10 +511,9 @@ def update_parties(business: Business, parties: list, correction_filing_rec: Fil
     # Create and Update
     for party_info in parties:
         # Create if id not present
-        # If id is present and is a GUID then this is an id specific to the UI which is not relevant to the backend.
-        # The backend will have an id of type int
-        if not party_info.get("officer").get("id") or \
-                (party_info.get("officer").get("id") and not isinstance(party_info.get("officer").get("id"), int)):
+        # A GUID id is specific to the UI and counts as not present.
+        # The backend id is an int, which may arrive as a numeric string
+        if not _str_to_int(party_info.get("officer").get("id")):
             updated = _create_party_info(business, correction_filing_rec, party_info) or updated
         else:
             # Update if id is present
@@ -524,7 +524,7 @@ def update_parties(business: Business, parties: list, correction_filing_rec: Fil
 def _update_party(party_info) -> bool:
     """Update an existing party. Return True if the party is a director."""
     dir_updated: bool = False
-    party = Party.find_by_id(party_id=party_info.get("officer").get("id"))
+    party = Party.find_by_id(party_id=_str_to_int(party_info.get("officer").get("id")))
     if party:
         party.first_name = (party_info["officer"].get("firstName") or "").upper()
         party.last_name = (party_info["officer"].get("lastName") or "").upper()

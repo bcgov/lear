@@ -46,6 +46,7 @@ from business_filer.filing_processors.filing_components import (
     create_role,
     update_director,
 )
+from business_filer.filing_processors.filing_components.relationships import _str_to_int
 
 
 def _update_director_using_name(director: dict, business_id: int):
@@ -72,7 +73,8 @@ def _update_director_using_name(director: dict, business_id: int):
 
 def _update_director_using_party_id(director: dict, business_id: int):
     """Update director information based on party ID matching."""
-    party_id = director["officer"].get("id")
+    # id may arrive as an int or a numeric string
+    party_id = _str_to_int(director["officer"].get("id"))
     if not party_id:
         current_app.logger.error("Could not resolve party id from json %s.", director)
         raise QueueException(f"Could not resolve party id from json {director}.")

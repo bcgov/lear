@@ -666,3 +666,55 @@ def test_correct_corp_data_parties_applies_every_party_after_the_first_director(
     directors = PartyRole.get_parties_by_role(business.id, PartyRole.RoleTypes.DIRECTOR.value)
     assert sorted(role.party.last_name for role in directors) == ['LEE', 'SMITH']
     assert filing_meta.correction['hasNoa'] is True
+
+
+def _existing_director(business) -> Party:
+    party = Party(first_name='CAROL', last_name='PILBASIAN')
+    party.save()
+    PartyRole(
+        role=PartyRole.RoleTypes.DIRECTOR.value,
+        appointment_date=datetime(2020, 1, 1, tzinfo=timezone.utc),
+        party_id=party.id,
+        business_id=business.id
+    ).save()
+    return party
+
+
+def _director_correction(party_id) -> dict:
+    return {'correction': {'parties': [{
+        'officer': {'id': party_id, 'firstName': 'Carole', 'lastName': 'Pilbasian', 'partyType': 'person'},
+        'deliveryAddress': copy.deepcopy(DELIVERY_ADDRESS),
+        'mailingAddress': copy.deepcopy(MAILING_ADDRESS),
+        'roles': [{'roleType': 'Director', 'appointmentDate': '2023-07-01'}]
+    }]}}
+
+
+@pytest.mark.parametrize('to_json_id', [int, str])
+def test_correct_corp_data_parties_id_int_or_string_updates_party(app, session, business, filing_rec, to_json_id):
+    """Test a legacy `parties` row with an int or numeric string id updates the existing party."""
+    party = _existing_director(business)
+
+    correct_corp_data(business, filing_rec, _director_correction(to_json_id(party.id)), _create_filing_meta())
+    session.commit()
+
+    directors = PartyRole.get_parties_by_role(business.id, PartyRole.RoleTypes.DIRECTOR.value)
+    assert len(directors) == 1
+    assert directors[0].party_id == party.id
+    assert directors[0].cessation_date is None
+    assert directors[0].party.first_name == 'CAROLE'
+
+
+def test_correct_corp_data_parties_guid_id_creates_party(app, session, business, filing_rec):
+    """Test a legacy `parties` row with a UI GUID id is handled as if no id was provided."""
+    party = _existing_director(business)
+
+    correction_filing = _director_correction('9f1c2b7e-3d4a-4c5b-8e6f-0a1b2c3d4e5f')
+    correct_corp_data(business, filing_rec, correction_filing, _create_filing_meta())
+    session.commit()
+
+    directors = PartyRole.get_parties_by_role(business.id, PartyRole.RoleTypes.DIRECTOR.value)
+    assert len(directors) == 2
+    active = [role for role in directors if role.cessation_date is None]
+    assert len(active) == 1
+    assert active[0].party_id != party.id
+    assert active[0].party.first_name == 'CAROLE'
