@@ -469,8 +469,8 @@ class Business(db.Model, Versioned):  # pylint: disable=too-many-instance-attrib
             years_to_add = next_lr_year - founding_date.year
             return founding_date + datedelta.datedelta(years=years_to_add)
 
-    def get_ar_dates(self, next_ar_year):
-        """Get ar min and max date for the specific year."""
+    def _get_ar_date_values(self, next_ar_year):
+        """Get ar min date and uncapped max date for the specific year."""
         ar_min_date = datetime(next_ar_year, 1, 1).date()
         ar_max_date = datetime(next_ar_year, 12, 31).date()
         covid_year = 2020
@@ -492,9 +492,21 @@ class Business(db.Model, Versioned):  # pylint: disable=too-many-instance-attrib
 
             ar_max_date = ar_min_date + datedelta.datedelta(days=60)
 
+        return ar_min_date, ar_max_date
+
+    def get_ar_dates(self, next_ar_year):
+        """Get ar min and max date for the specific year."""
+        ar_min_date, ar_max_date = self._get_ar_date_values(next_ar_year)
+
         ar_max_date = min(ar_max_date, LegislationDatetime.datenow())  # ar_max_date cannot be in future
 
         return ar_min_date, ar_max_date
+
+    def get_ar_due_date(self, next_ar_year):
+        """Get the uncapped annual report due date for the specific year."""
+        _, ar_due_date = self._get_ar_date_values(next_ar_year)
+
+        return ar_due_date
 
     @property
     def mailing_address(self):
