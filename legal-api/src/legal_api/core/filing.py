@@ -374,6 +374,25 @@ class Filing:  # pylint: disable=too-many-public-methods
         return False
 
     @staticmethod
+    def _get_submitter_displayname(filing: FilingStorage, jwt: JwtManager = None) -> str:
+        """Get the submitter display name, applying redaction and formatting rules."""
+        submitter_displayname = REDACTED_STAFF_SUBMITTER
+
+        if (submitter := filing.filing_submitter) \
+                and submitter.username and jwt \
+                and not Filing.redact_submitter(filing.submitter_roles, jwt):
+            submitter_displayname = submitter.display_name or submitter.username
+
+            if filing.submitter_roles == UserRoles.public_user:
+                firstname = (submitter.firstname or "").strip()
+                lastname = (submitter.lastname or "").strip()
+
+                if firstname and lastname:
+                    submitter_displayname = f"{firstname[0].upper()}. {lastname}"
+
+        return submitter_displayname
+
+    @staticmethod
     def ledger(business_id: int,  # noqa: PLR0913
                jwt: JwtManager = None,
                statuses: list[str] | None = None,
@@ -407,12 +426,7 @@ class Filing:  # pylint: disable=too-many-public-methods
         ledger = []
         for filing in query.all():
 
-            submitter_displayname = REDACTED_STAFF_SUBMITTER
-            if (submitter := filing.filing_submitter) \
-                and submitter.username and jwt \
-                    and not Filing.redact_submitter(filing.submitter_roles, jwt):
-                submitter_displayname = submitter.display_name or submitter.username
-
+            submitter_displayname = Filing._get_submitter_displayname(filing, jwt)
             ledger_filing = {
                 "availableOnPaperOnly": filing.paper_only,
                 "businessIdentifier": business.identifier,

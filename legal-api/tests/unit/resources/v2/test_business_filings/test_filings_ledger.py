@@ -528,10 +528,13 @@ def test_ledger_display_corrected_annual_report(app, session, client, jwt, monke
         ('unknown-staff', None, UserRoles.staff, 'some-user', 'firstname', 'lastname', 'firstname lastname'),
         ('system-public', UserRoles.system, UserRoles.public_user, 'system', 'firstname', 'lastname', 'Registry Staff'),
         ('staff-public', UserRoles.staff, UserRoles.public_user, 'idir/staff-user', 'firstname', 'lastname', 'Registry Staff'),
-        ('public-staff', UserRoles.public_user, UserRoles.staff, 'bcsc/public_user', 'firstname', 'lastname', 'firstname lastname'),
-        ('public-public', UserRoles.public_user, UserRoles.public_user, 'bcsc/public_user', 'firstname', 'lastname', 'firstname lastname'),
-        ('unknown-public', None, UserRoles.public_user, 'some-user', 'firstname', 'lastname', 'firstname lastname'),
-        ('unknown-public', None, UserRoles.public_user, 'some-user', '', '', 'some-user'),
+        ('public-staff', UserRoles.public_user, UserRoles.staff, 'bcsc/public_user', 'Susan', 'Smith', 'S. Smith'),
+        ('public-public', UserRoles.public_user, UserRoles.public_user, 'bcsc/public_user', 'Susan', 'Smith', 'S. Smith'),
+        ('public-public-multiple-first-names', UserRoles.public_user, UserRoles.public_user, 'bcsc/public_user', 'Susan Jane', 'Smith', 'S. Smith'),
+        ('public-public-missing-first-name', UserRoles.public_user, UserRoles.public_user, 'bcsc/public_user', '', 'Smith', 'Smith'),
+        ('public-public-missing-last-name', UserRoles.public_user, UserRoles.public_user, 'bcsc/public_user', 'Susan', '', 'Susan'),
+        ('unknown-public', None, UserRoles.public_user, 'some-user', 'some-user', 'Smith', 'some-user Smith'),
+        ('unknown-public-missing-names', None, UserRoles.public_user, 'some-user', '', '', 'some-user'),
     ]
 )
 def test_ledger_redaction(app, session, client, jwt, test_name, submitter_role, jwt_role, username, firstname, lastname, expected,
