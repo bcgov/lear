@@ -235,6 +235,16 @@ def validate_directors_addresses(business: Business, cod: dict) -> list:
     return msg
 
 
+def _as_party_id(value) -> int | None:
+    """Return the officer id as an int, or None when it is not an integer or a numeric string."""
+    if isinstance(value, bool) or not isinstance(value, int | str):
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        return None
+
+
 def validate_directors_ids(business: Business, cod: dict) -> list:
     """Return error messages if an existing director's officer id is missing or invalid.
 
@@ -270,11 +280,7 @@ def validate_directors_ids(business: Business, cod: dict) -> list:
             })
             continue
 
-        try:
-            if isinstance(party_id, bool) or not isinstance(party_id, int | str):
-                raise TypeError
-            party_id = int(party_id)
-        except (TypeError, ValueError):
+        if (party_id := _as_party_id(party_id)) is None:
             msg.append({
                 "error": babel("Director id must be an integer."),
                 "path": path
