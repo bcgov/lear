@@ -13,6 +13,7 @@
 # limitations under the License.
 """Test Change of Director basic validations."""
 import copy
+import random
 from datetime import timezone
 from http import HTTPStatus
 
@@ -21,9 +22,9 @@ import pytest
 from freezegun import freeze_time
 
 from business_common.utils import LegislationDatetime, datetime
-from business_model.models import Business
 from legal_api.services.filings import validate
 from tests.unit.services.filings.validations import lists_are_equal
+from tests.unit.services.filings.validations.change_of_director import add_director, setup_business
 from registry_schemas.example_data import CHANGE_OF_DIRECTORS, FILING_HEADER
 
 
@@ -112,12 +113,10 @@ def test_validate_cod_basic(session, test_name, now,
                             expected_code, expected_msg):
     """Assert that a basic COD can be validated."""
     # setup
-    identifier = 'CP1234567'
     founding_date = now - datedelta.YEAR
-    business = Business(identifier=identifier,
-                        last_ledger_timestamp=founding_date,
-                        founding_date=founding_date,
-                        last_cod_date=founding_date)
+    business = setup_business(f'CP{random.randint(1000000, 9999999)}', founding_date)
+    party_id = add_director(business, founding_date.date().isoformat())
+    identifier = business.identifier
 
     # convert 'now' to an effective date with 0 time in the legislation timezone, same as the UI does
     effective_date = LegislationDatetime.as_legislation_timezone(now)
@@ -138,6 +137,8 @@ def test_validate_cod_basic(session, test_name, now,
 
     cod['directors'][0]['mailingAddress'] = mailing_address_1
     cod['directors'][1]['mailingAddress'] = mailing_address_2
+    for director in cod['directors']:
+        director['officer']['id'] = party_id
 
     f['filing']['changeOfDirectors'] = cod
 
@@ -258,15 +259,10 @@ def test_validate_whitespace_cod_address_fields(session, test_name,
     """Validate that directors' address fields cannot contain leading or trailing whitespace."""
     # setup
     now = datetime(2025, 1, 1, tzinfo=timezone.utc)
-    identifier = "CP7654321"
     founding_date = now - datedelta.YEAR
-
-    business = Business(
-        identifier=identifier,
-        last_ledger_timestamp=founding_date,
-        founding_date=founding_date,
-        last_cod_date=founding_date
-    )
+    business = setup_business(f'CP{random.randint(1000000, 9999999)}', founding_date)
+    party_id = add_director(business, founding_date.date().isoformat())
+    identifier = business.identifier
 
     f = copy.deepcopy(FILING_HEADER)
     f["filing"]["header"]["date"] = now.date().isoformat()
@@ -278,6 +274,8 @@ def test_validate_whitespace_cod_address_fields(session, test_name,
 
     cod['directors'][0]['deliveryAddress'] = delivery_address
     cod['directors'][0]['mailingAddress'] = mailing_address
+    for director in cod['directors']:
+        director['officer']['id'] = party_id
 
     f['filing']['changeOfDirectors'] = cod
 

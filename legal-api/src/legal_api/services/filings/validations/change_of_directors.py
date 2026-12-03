@@ -61,6 +61,7 @@ def validate(business: Business, cod: dict) -> Error:
         msg += validate_appointment_date(business, cod)
         msg += validate_directors_name(cod)
         msg += validate_directors_addresses(business, cod)
+        msg += validate_directors_ids(business, cod)
 
     msg += validate_effective_date(business, cod)
 
@@ -234,6 +235,70 @@ def validate_directors_addresses(business: Business, cod: dict) -> list:
     return msg
 
 
+def _as_party_id(value) -> int | None:
+    """Return the officer id as an int, or None when it is not an integer or a numeric string."""
+    if isinstance(value, bool) or not isinstance(value, int | str):
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        return None
+
+
+def validate_directors_ids(business: Business, cod: dict) -> list:
+    """Return error messages if an existing director's officer id is missing or invalid.
+
+    The filer updates existing directors by officer.id (the party id), so every director that is
+    not being appointed must carry one that matches a director currently active on the business.
+
+    Rules:
+    - Appointed directors are new and need no officer.id.
+    - Directors with no actions are unchanged; the filer ignores them, so they are not checked.
+    - Every other director must have officer.id, as an integer or a string that casts to one.
+    - That id must belong to a director currently active on the business.
+    - COLIN-sourced filings carry no party ids; the filer matches those directors by name.
+    """
+    if cod["filing"]["header"].get("source") == Filing.Source.COLIN.value:
+        return []
+
+    msg = []
+    directors = cod["filing"]["changeOfDirectors"]["directors"]
+    active_ids = None
+
+    for idx, director in enumerate(directors):
+        actions = director.get("actions") or []
+        if not actions or "appointed" in actions:
+            continue
+
+        party_id = director.get("officer", {}).get("id")
+        path = f"/filing/changeOfDirectors/directors/{idx}/officer/id"
+
+        if party_id is None:
+            msg.append({
+                "error": babel("Director id is required for an existing director."),
+                "path": path
+            })
+            continue
+
+        if (party_id := _as_party_id(party_id)) is None:
+            msg.append({
+                "error": babel("Director id must be an integer."),
+                "path": path
+            })
+            continue
+
+        if active_ids is None:
+            roles = PartyRole.get_party_roles(business.id, LegislationDatetime.datenow(), DIRECTOR_ROLE_TYPE)
+            active_ids = {role.party_id for role in roles}
+        if party_id not in active_ids:
+            msg.append({
+                "error": babel("Director id does not match an active director of this business."),
+                "path": path
+            })
+
+    return msg
+
+
 def validate_effective_date(business: Business, cod: dict) -> list:
     """Return an error or warning message based on the effective date validation rules.
 
@@ -364,10 +429,12 @@ def validate_cod_relationships(business: Business, cod: dict) -> list:
 def validate_relationship_actions(cod: dict) -> list:
     """Return error messages if a relationship's explicit actions are inconsistent.
 
-    Rules (relationships with no actions are skipped — change semantics are derived):
+    Rules:
     - ADDED implies a new director: no entity identifier is allowed.
     - Edit/removal actions require an entity identifier (an existing director).
     - ADDED cannot be combined with an edit/removal action.
+    - With no actions the change is derived: a cessation date without an entity identifier
+      is a cease with no director to cease.
     """
     msg = []
     relationships = cod["filing"]["changeOfDirectors"]["relationships"]
@@ -376,11 +443,16 @@ def validate_relationship_actions(cod: dict) -> list:
 
     for idx, relationship in enumerate(relationships):
         actions = set(relationship.get("actions") or [])
+        identifier = relationship.get("entity", {}).get("identifier")
         if not actions:
+            if not identifier and "ceased" in map_relationship_actions(relationship):
+                msg.append({
+                    "error": babel("An entity identifier is required to change or cease a director."),
+                    "path": f"/filing/changeOfDirectors/relationships/{idx}/entity/identifier"
+                })
             continue
 
         path = f"/filing/changeOfDirectors/relationships/{idx}/actions"
-        identifier = relationship.get("entity", {}).get("identifier")
         edits = actions & edit_actions
 
         if "ADDED" in actions and edits:
