@@ -316,7 +316,7 @@ files = [
 
 [[package]]
 name = "business-model"
-version = "3.4.32"
+version = "3.4.33"
 description = ""
 optional = false
 python-versions = ">=3.13,<3.14"
@@ -343,7 +343,7 @@ sql-versioning = {git = "https://github.com/bcgov/lear.git", rev = "main", subdi
 type = "git"
 url = "https://github.com/bcgov/lear.git"
 reference = "main"
-resolved_reference = "9a98d029df260eab2906c89e79780905e6214ab2"
+resolved_reference = "5a0bd798e3369f9e552b43a492090a6a34473728"
 subdirectory = "python/common/business-registry-model"
 
 [[package]]
