@@ -180,3 +180,4 @@ ORDER BY bad_corps DESC, table_name;
 -- ORDER BY table_name, corp_num;
 
 DROP TABLE IF EXISTS TARGET_SCHEMA.subset_validate_oracle_counts;
+DROP TABLE IF EXISTS TARGET_SCHEMA.subset_validate_transfer_counts;
