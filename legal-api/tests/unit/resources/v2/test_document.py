@@ -115,10 +115,10 @@ TEST_CLIENT_POST_DATA = [
 
 
 @pytest.mark.parametrize('desc,filing_type,entity_type,doc_type', TEST_CLIENT_POST_DATA)
-def test_create_client_document(session, client, jwt, desc, filing_type, entity_type, doc_type):
+def test_create_client_document(session, monkeypatch, client, jwt, desc, filing_type, entity_type, doc_type):
     """Assert that adding/replacing a document by file key returns the expected result."""
     # setup
-    current_app.config.update(DOCUMENT_SVC_URL=MOCK_DRS_URL)
+    monkeypatch.setitem(current_app.config, 'DOCUMENT_SVC_URL', MOCK_DRS_URL)
     headers = create_header(jwt, [STAFF_ROLE])
     raw_data = None
     with open(TEST_DATAFILE, 'rb') as data_file:
@@ -137,10 +137,10 @@ def test_create_client_document(session, client, jwt, desc, filing_type, entity_
 
 
 @pytest.mark.parametrize('desc,file_key,accept', TEST_CLIENT_GET_DATA)
-def test_get_client_document(session, client, jwt, desc, file_key, accept):
+def test_get_client_document(session, monkeypatch, client, jwt, desc, file_key, accept):
     """Assert that get document by file key returns the expected result."""
     # setup
-    current_app.config.update(DOCUMENT_SVC_URL=MOCK_DRS_URL)
+    monkeypatch.setitem(current_app.config, 'DOCUMENT_SVC_URL', MOCK_DRS_URL)
     headers = create_header(jwt, [STAFF_ROLE])
     if accept:
         headers["Accept"] = accept
@@ -151,10 +151,10 @@ def test_get_client_document(session, client, jwt, desc, file_key, accept):
 
 
 @pytest.mark.parametrize('desc,file_key', TEST_CLIENT_DELETE_DATA)
-def test_delete_client_document(session, client, jwt, desc, file_key):
+def test_delete_client_document(session, monkeypatch, client, jwt, desc, file_key):
     """Assert that delete document by file key returns the expected result."""
     # setup
-    current_app.config.update(DOCUMENT_SVC_URL=MOCK_DRS_URL)
+    monkeypatch.setitem(current_app.config, 'DOCUMENT_SVC_URL', MOCK_DRS_URL)
     headers = create_header(jwt, [STAFF_ROLE])
 
     rv = client.delete(f"/api/v2/documents/client/{file_key}", headers=headers, content_type="application/json")
@@ -164,10 +164,10 @@ def test_delete_client_document(session, client, jwt, desc, file_key):
 
 
 @pytest.mark.parametrize('desc,file_key', TEST_CLIENT_PUT_DATA)
-def test_replace_client_document(session, client, jwt, desc, file_key):
+def test_replace_client_document(session, monkeypatch, client, jwt, desc, file_key):
     """Assert that adding/replacing a document by file key returns the expected result."""
     # setup
-    current_app.config.update(DOCUMENT_SVC_URL=MOCK_DRS_URL)
+    monkeypatch.setitem(current_app.config, 'DOCUMENT_SVC_URL', MOCK_DRS_URL)
     headers = create_header(jwt, [STAFF_ROLE])
     raw_data = None
     with open(TEST_DATAFILE, 'rb') as data_file:
@@ -185,10 +185,10 @@ def test_replace_client_document(session, client, jwt, desc, file_key):
 
 
 @pytest.mark.parametrize('desc,file_key,payload', TEST_CLIENT_PATCH_DATA)
-def test_update_client_document_info(session, client, jwt, desc, file_key, payload):
+def test_update_client_document_info(session, monkeypatch, client, jwt, desc, file_key, payload):
     """Assert that update document record information works as expected."""
     # setup
-    current_app.config.update(DOCUMENT_SVC_URL=MOCK_DRS_URL)
+    monkeypatch.setitem(current_app.config, 'DOCUMENT_SVC_URL', MOCK_DRS_URL)
     headers = create_header(jwt, [STAFF_ROLE])
     rv = client.patch(
         f"/api/v2/documents/client/{file_key}",

@@ -69,10 +69,10 @@ TEST_DRS_ID_DATA = [
 ]
 
 @pytest.mark.parametrize('desc,doc_class,doc_type', TEST_POST_DATA)
-def test_create_doc_record(session, jwt, desc, doc_class, doc_type):
+def test_create_doc_record(session, monkeypatch, jwt, desc, doc_class, doc_type):
     """Assert that doc service create document records works as expected."""
     # setup
-    current_app.config.update(DOCUMENT_SVC_URL=MOCK_DRS_URL)
+    monkeypatch.setitem(current_app.config, 'DOCUMENT_SVC_URL', MOCK_DRS_URL)
     doc_info: dict = {
         "documentClass": doc_class,
         "documentType": doc_type
@@ -96,10 +96,10 @@ def test_create_doc_record(session, jwt, desc, doc_class, doc_type):
 
 
 @pytest.mark.parametrize('desc,drs_id', TEST_PUT_DATA)
-def test_add_replace_document(session, jwt, desc, drs_id):
+def test_add_replace_document(session, monkeypatch, jwt, desc, drs_id):
     """Assert that doc service add or replace a document works as expected."""
     # setup
-    current_app.config.update(DOCUMENT_SVC_URL=MOCK_DRS_URL)
+    monkeypatch.setitem(current_app.config, 'DOCUMENT_SVC_URL', MOCK_DRS_URL)
     doc: Document = Document(file_key=drs_id)
     raw_data = None
     with open(TEST_DATAFILE, 'rb') as data_file:
@@ -120,10 +120,10 @@ def test_add_replace_document(session, jwt, desc, drs_id):
 
 
 @pytest.mark.parametrize('desc,drs_id,payload', TEST_PATCH_DATA)
-def test_update_doc_record(session, jwt, desc, drs_id, payload):
+def test_update_doc_record(session, monkeypatch, jwt, desc, drs_id, payload):
     """Assert that doc service update a document record works as expected."""
     # setup
-    current_app.config.update(DOCUMENT_SVC_URL=MOCK_DRS_URL)
+    monkeypatch.setitem(current_app.config, 'DOCUMENT_SVC_URL', MOCK_DRS_URL)
     doc: Document = Document(file_key=drs_id)
 
     response = doc_service.update_document_record(doc, payload)
@@ -139,10 +139,10 @@ def test_update_doc_record(session, jwt, desc, drs_id, payload):
 
 
 @pytest.mark.parametrize('desc,drs_id', TEST_DELETE_DATA)
-def test_delete_document(session, jwt, desc, drs_id):
+def test_delete_document(session, monkeypatch, jwt, desc, drs_id):
     """Assert that doc service permanently delete a document works as expected."""
     # setup
-    current_app.config.update(DOCUMENT_SVC_URL=MOCK_DRS_URL)
+    monkeypatch.setitem(current_app.config, 'DOCUMENT_SVC_URL', MOCK_DRS_URL)
     doc: Document = Document(file_key=drs_id)
     response = doc_service.delete_document(doc)
     # check
@@ -151,10 +151,10 @@ def test_delete_document(session, jwt, desc, drs_id):
 
 
 @pytest.mark.parametrize('desc,doc_class,drs_id', TEST_GET_DATA)
-def test_get_doc(session, jwt, desc, doc_class, drs_id):
+def test_get_doc(session, monkeypatch, jwt, desc, doc_class, drs_id):
     """Assert that doc service DRS id search returns the expected result."""
     # setup
-    current_app.config.update(DOCUMENT_SVC_URL=MOCK_DRS_URL)
+    monkeypatch.setitem(current_app.config, 'DOCUMENT_SVC_URL', MOCK_DRS_URL)
 
     response = doc_service.get_document(drs_id, doc_class, False)
     # check
@@ -169,10 +169,10 @@ def test_get_doc(session, jwt, desc, doc_class, drs_id):
 
 
 @pytest.mark.parametrize('filename,bus_id,filing_id,filing_date,result', TEST_CREATE_URL_DATA)
-def test_create_doc_url(session, jwt, filename, bus_id, filing_id, filing_date, result):
+def test_create_doc_url(session, monkeypatch, jwt, filename, bus_id, filing_id, filing_date, result):
     """Assert that doc service build create record url returns the expected result."""
     # setup
-    current_app.config.update(DOCUMENT_SVC_URL=MOCK_DRS_URL)
+    monkeypatch.setitem(current_app.config, 'DOCUMENT_SVC_URL', MOCK_DRS_URL)
     url = doc_service.POST_DOCUMENT_PATH.format(url=MOCK_DRS_URL,document_class="CORP",document_type="CORR") + result
     doc_info: dict = {
         "documentClass": "CORP",
