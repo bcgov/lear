@@ -1055,3 +1055,70 @@ def test_next_lr_min_date(session, test_name, founding_date, in_liquidation_date
 
     assert business.next_lr_min_date == expected_lr_min_date
 
+
+@pytest.mark.parametrize(
+    'legal_type, founding_date, next_ar_year, expected_min_date, expected_due_date',
+    [
+        (
+            Business.LegalTypes.COMP.value,
+            datetime(2025, 11, 22, 12, 0, tzinfo=UTC),
+            2026,
+            date(2026, 11, 22),
+            date(2027, 1, 21),
+        ),
+        (
+            Business.LegalTypes.COOP.value,
+            datetime(2020, 1, 1, tzinfo=UTC),
+            2026,
+            date(2026, 1, 1),
+            date(2027, 4, 30),
+        ),
+        (
+            Business.LegalTypes.COOP.value,
+            datetime(2019, 1, 1, tzinfo=UTC),
+            2020,
+            date(2020, 1, 1),
+            date(2021, 10, 31),
+        ),
+        (
+            Business.LegalTypes.SOLE_PROP.value,
+            datetime(2020, 1, 1, tzinfo=UTC),
+            2026,
+            date(2026, 1, 1),
+            date(2026, 12, 31),
+        ),
+    ],
+)
+def test_get_ar_due_date(
+    legal_type, founding_date, next_ar_year, expected_min_date, expected_due_date
+):
+    """Assert that the uncapped annual report due date is calculated correctly."""
+    business = Business(
+        legal_type=legal_type,
+        founding_date=founding_date,
+    )
+
+    assert business.get_ar_due_date(next_ar_year) == expected_due_date
+
+    ar_min_date, _ = business.get_ar_dates(next_ar_year)
+    assert ar_min_date == expected_min_date
+
+
+def test_get_ar_dates_caps_max_date_at_today(monkeypatch):
+    """Assert that get_ar_dates continues to cap the maximum date at today."""
+    today = date(2026, 12, 2)
+    monkeypatch.setattr(LegislationDatetime, 'datenow', lambda: today)
+
+    business = Business(
+        legal_type=Business.LegalTypes.COMP.value,
+        founding_date=datetime(2025, 11, 22, 12, 0, tzinfo=UTC),
+    )
+
+    ar_min_date, ar_max_date = business.get_ar_dates(2026)
+
+    assert ar_min_date == date(2026, 11, 22)
+    assert ar_max_date == today
+
+    # The actual due date should remain uncapped.
+    assert business.get_ar_due_date(2026) == date(2027, 1, 21)
+
