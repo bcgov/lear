@@ -78,7 +78,11 @@ def test_ar_reminder_notification(app, session, test_name, legal_type, tax_id, e
         expected_access_url = invite['contextUrl'] if invite else f'{app.config.get("DASHBOARD_URL")}BC1234567'
         assert f'1. [Access your business]({expected_access_url}).' in body
         assert '[BC Business Registry account]' not in body
-        assert 'The filing fee is $43.39 + $1.50 service fee.' in body
+        # addresses and directors may be updated after filing (RAID #792), so there is no step for them
+        assert '2. File your annual report. (The filing fee is $43.39 + $1.50 service fee.)' in body
+        assert 'addresses and directors' not in body
+        assert 'before filing your annual report' not in body
+        assert '\n3. ' not in body
         assert '## Additional Resources' in body
         assert 'Service BC does not provide legal or financial advice' in body
         assert 'contact an accountant, lawyer or service provider of your choice' in body
