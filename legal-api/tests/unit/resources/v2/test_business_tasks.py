@@ -391,6 +391,45 @@ def test_construct_task_list_ar(session, client, jwt, test_name, identifier, fou
             assert tasks[0]['task']['todo']['business']['nextAnnualReport'][-14:] != '00:00:00+00:00'
 
 
+@freeze_time('2026-12-02')
+def test_get_tasks_includes_uncapped_ar_due_date(session, client, jwt):
+    """Assert the AR todo includes the actual due date separately from the capped maximum date."""
+    identifier = 'BC1234567'
+    business = factory_business(
+        identifier,
+        founding_date=datetime(2025, 11, 22, 12, 0, tzinfo=UTC),
+        entity_type=Business.LegalTypes.COMP.value,
+        state=Business.State.ACTIVE,
+    )
+    factory_business_office(business, 'registeredOffice')
+    factory_business_office(business, 'recordsOffice')
+
+    with patch(
+        'business_model.models.business.LegislationDatetime.datenow',
+        return_value=datetime(2026, 12, 2).date(),
+    ):
+        rv = client.get(
+            f'/api/v2/businesses/{identifier}/tasks',
+            headers=create_header(jwt, [STAFF_ROLE], identifier),
+        )
+
+    assert rv.status_code == HTTPStatus.OK
+
+    ar_tasks = [
+        task for task in rv.json['tasks']
+        if task.get('task', {}).get('todo', {}).get('header', {}).get('name') == 'annualReport'
+    ]
+
+    assert len(ar_tasks) == 1
+
+    header = ar_tasks[0]['task']['todo']['header']
+
+    assert header['ARFilingYear'] == 2026
+    assert header['arMinDate'] == '2026-11-22'
+    assert header['arMaxDate'] == '2026-12-02'
+    assert header['arDueDate'] == '2027-01-21'
+
+
 @pytest.mark.parametrize('test_name, identifier, legal_type, founding_date, last_ar_date, restored_date, incomplete_filing_type, expected', [
     ('TA_ONLY', 'BC1234567', Business.LegalTypes.COMP.value, datetime(1999, 7, 2, 8), datetime(2025, 7, 2, 8), datetime(2025, 9, 1), None, [{'order': 1, 'name': 'transition', 'enabled': True}]),
     ('TA_1_AR_2', 'BC1234567', Business.LegalTypes.BCOMP.value, datetime(1999, 7, 2, 8), datetime(2024, 7, 2, 8), datetime(2024, 6, 1), None, [{'order': 1, 'name': 'transition', 'enabled': True}, {'order': 2, 'name': 'annualReport', 'ARFilingYear': 2025, 'enabled': True}]),

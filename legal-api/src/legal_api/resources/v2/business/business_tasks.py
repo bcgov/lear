@@ -274,15 +274,19 @@ def _add_ar_tasks(business: Business, tasks: list, order: int, pending_filings: 
         next_ar_year += len(annual_report_filings)
 
     ar_min_date, ar_max_date = business.get_ar_dates(next_ar_year)
+    ar_due_date = business.get_ar_due_date(next_ar_year)
 
     start_year = next_ar_year
     while next_ar_year <= datetime.now(UTC).year and ar_min_date <= datetime.now(UTC).date():
         enabled = not pending_filings and ar_min_date.year == start_year
-        tasks.append(create_todo(business, next_ar_year, ar_min_date, ar_max_date, order, enabled))
+        tasks.append(create_todo(
+            business, next_ar_year, ar_min_date, ar_max_date, ar_due_date, order, enabled
+        ))
 
         # Include all ar's to todo from last ar filing
         next_ar_year += 1
         ar_min_date, ar_max_date = business.get_ar_dates(next_ar_year)
+        ar_due_date = business.get_ar_due_date(next_ar_year)
         order += 1
 
     return tasks, order
@@ -469,7 +473,7 @@ def _add_tr_task(tasks: list, order: int, enabled: bool,  # noqa: PLR0913
     return tasks, order
 
 
-def create_todo(business, ar_year, ar_min_date, ar_max_date, order, enabled):  # noqa: PLR0913
+def create_todo(business, ar_year, ar_min_date, ar_max_date, ar_due_date, order, enabled):  # noqa: PLR0913
     """Return a to-do JSON object."""
     todo = {
         "task": {
@@ -480,7 +484,8 @@ def create_todo(business, ar_year, ar_min_date, ar_max_date, order, enabled):  #
                     "ARFilingYear": ar_year,
                     "status": "NEW",
                     "arMinDate": ar_min_date.isoformat(),
-                    "arMaxDate": ar_max_date.isoformat()
+                    "arMaxDate": ar_max_date.isoformat(),
+                    "arDueDate": ar_due_date.isoformat()
                 }
             }
         },
