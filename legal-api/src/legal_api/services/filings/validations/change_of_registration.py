@@ -18,7 +18,6 @@ from flask_babel import _ as babel
 
 from business_model.models import Business
 from legal_api.errors import Error
-from legal_api.services import flags
 from legal_api.services.filings.validations.common_validations import (
     find_updated_keys_for_firms,
     is_officer_proprietor_replace_valid,
@@ -37,9 +36,6 @@ from legal_api.services.permissions import ListActionsPermissionsAllowed, Permis
 
 def _check_permission_for_change_of_registration(business: Business, filing: dict, filing_type: str) -> Error | None:
     """Check permissions for Change of Registration filing."""
-    if not flags.is_on("enabled-deeper-permission-action"):
-        return None
-
     for item in find_updated_keys_for_firms(business, filing, filing_type):
         if (item.get("is_dba") and
             (

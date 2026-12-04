@@ -26,7 +26,7 @@ from business_common.utils.legislation_datetime import LegislationDatetime
 from business_model.models import Business, PartyRole, User
 from legal_api.core.filing import Filing
 from legal_api.errors import Error
-from legal_api.services import STAFF_ROLE, NaicsService, flags
+from legal_api.services import STAFF_ROLE, NaicsService
 from legal_api.services.authz import SBC_STAFF_ROLE
 from legal_api.services.filings.validations.common_validations import (
     is_same_str,
@@ -57,19 +57,18 @@ def validate(registration_json: dict) -> Error | None:
 
     filing_type = "registration"
     msg = []
-    if flags.is_on("enabled-deeper-permission-action"):
-        err = validate_permission_and_completing_party(
-            None,
-            registration_json,
-            filing_type,
-            msg,
-            {"check_name":False,
-            "check_email":False,
-            "check_address":False,
-            "check_document_email":False}
-                            )
-        if err:
-            return err
+    err = validate_permission_and_completing_party(
+        None,
+        registration_json,
+        filing_type,
+        msg,
+        {"check_name":False,
+         "check_email":False,
+         "check_address":False,
+         "check_document_email":False}
+    )
+    if err:
+        return err
     
     msg.extend(validate_name_request(registration_json, legal_type, filing_type))
     msg.extend(validate_tax_id(registration_json))
@@ -130,7 +129,7 @@ def validate_party(filing: dict, legal_type: str, filing_type="registration") ->
     partner_parties = 0
     invalid_roles = set()
     parties = filing["filing"][filing_type]["parties"]
-    if flags.is_on("enabled-deeper-permission-action") and filing_type == Filing.FilingTypes.REGISTRATION.value:
+    if filing_type == Filing.FilingTypes.REGISTRATION.value:
         msg.extend(validate_party_role_firms(parties, filing_type))
     for party in parties:  # pylint: disable=too-many-nested-blocks;
         for role in party.get("roles", []):
@@ -228,20 +227,16 @@ def validate_start_date(filing: dict) -> list:
     lesser = now + relativedelta(years=-10)
 
     if not jwt.validate_roles(request_ctx.current_user, [STAFF_ROLE]) and start_date < lesser:
-        if flags.is_on("enabled-deeper-permission-action"):
-            permission_error = PermissionService.check_user_permission(
-                ListActionsPermissionsAllowed.FIRM_NO_MIN_START_DATE.value,
-                message="Permission Denied - You do not have permissions to set Start Date more than 10 years in the past."
-            )
-            if permission_error:
-                msg.append({
-                    "error": permission_error.msg[0].get("message"),
-                    "path": start_date_path
-                })
-                return msg
-        else:
-            msg.append({"error": "Start date must be less than or equal to 10 years.",
-                    "path": start_date_path})
+        permission_error = PermissionService.check_user_permission(
+            ListActionsPermissionsAllowed.FIRM_NO_MIN_START_DATE.value,
+            message="Permission Denied - You do not have permissions to set Start Date more than 10 years in the past."
+        )
+        if permission_error:
+            msg.append({
+                "error": permission_error.msg[0].get("message"),
+                "path": start_date_path
+            })
+            return msg
     if start_date > greater:
         msg.append({"error": "Start Date must be less than or equal to 90 days in the future.",
                     "path": start_date_path})

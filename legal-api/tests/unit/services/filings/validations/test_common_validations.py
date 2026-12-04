@@ -23,8 +23,8 @@ from legal_api.core.filing import Filing as CoreFiling
 from legal_api.errors import Error
 from business_model.models import Business, Filing, Party, PartyRole, ShareClass
 from business_model.models.share_series import ShareSeries
-from legal_api.services import NameXService, flags
-from legal_api.services.permissions import PermissionService
+from legal_api.services import NameXService
+from legal_api.services.permissions import ListActionsPermissionsAllowed, PermissionService
 import pytest
 import registry_schemas
 from registry_schemas.example_data import (
@@ -1202,25 +1202,20 @@ def test_validate_email_surrounding_whitespace_rejected_by_schema(session, email
     (True, None),
     (False, 'Permission Denied'),
 ])
-def test_validate_court_order_with_flag_on(session, has_permission, expected_error_msg):
-    """
-    Test court order validation with flag ON
-    """
+def test_validate_court_order_permission(session, has_permission, expected_error_msg):
+    """Test court order permission validation."""
     court_order = {
         'fileNumber': 'Valid file number',
         'orderDate': '2021-01-30T09:56:01+01:00',
         'effectOfOrder': 'planOfArrangement'
     }
 
-    permission_error = Error(
-        HTTPStatus.FORBIDDEN,
-        [{'message': 'Permission Denied - You do not have permissions add court order details in this filing.'}]
-    ) if not has_permission else None
+    permissions = (
+        [ListActionsPermissionsAllowed.COURT_ORDER_POA.value]
+        if has_permission else []
+    )
 
-    with (
-        patch.object(flags, 'is_on', return_value=True),
-        patch.object(PermissionService, 'check_user_permission', return_value=permission_error)
-    ):
+    with patch.object(PermissionService, 'get_authorized_permissions_for_user', return_value=permissions):
         result = validate_court_order('/filing/alteration/courtOrder', court_order)
 
     if has_permission:

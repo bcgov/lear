@@ -21,7 +21,6 @@ from flask_babel import _
 
 from business_model.models import Address, Business, PartyRole
 from legal_api.errors import Error
-from legal_api.services import flags
 from legal_api.services.filings.validations.common_validations import (
     check_good_standing_permission,
     validate_court_order,
@@ -76,10 +75,9 @@ def validate(business: Business, dissolution: dict) -> Error | None:
     dissolution_type = get_str(dissolution, "/filing/dissolution/dissolutionType")
     msg = []
      
-    if flags.is_on("enabled-deeper-permission-action"):
-        err = _validate_dissolution_permission(business, dissolution, dissolution_type, filing_type, msg)
-        if err:
-            return err
+    err = _validate_dissolution_permission(business, dissolution, dissolution_type, filing_type, msg)
+    if err:
+        return err
 
     err = validate_dissolution_type(dissolution, business.legal_type)
     if err:

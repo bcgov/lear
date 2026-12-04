@@ -29,6 +29,8 @@ from . import lists_are_equal
 
 from registry_schemas.example_data import FILING_HEADER, NOTICE_OF_WITHDRAWAL, DISSOLUTION, INCORPORATION
 
+pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
+
 
 # setup
 FILING_HAS_POA_IN_EFFECT = {'error': 'Cannot file a Notice of Withdrawal as the filing has a POA in effect.'}

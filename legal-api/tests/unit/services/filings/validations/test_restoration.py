@@ -25,6 +25,8 @@ from business_model.models import Business, Filing
 from legal_api.services.filings.validations.validation import validate
 from registry_schemas.example_data import RESTORATION, get_filing_template
 
+pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
+
 
 TEST_IDENTIFIER = 'BC1234567'
 

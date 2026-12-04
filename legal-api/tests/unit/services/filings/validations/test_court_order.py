@@ -33,6 +33,8 @@ from tests.unit.services.filings.test_utils import _create_pdf_file, _upload_fil
 from tests.unit.services.filings.validations import lists_are_equal
 from tests.unit.services.utils import mock_new_feature
 
+pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
+
 
 def _mock_file_size(monkeypatch, file_size):
     """Serve a valid letter-size PDF that reports the given size."""

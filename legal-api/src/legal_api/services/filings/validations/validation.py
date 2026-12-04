@@ -119,7 +119,7 @@ def _validate(business: Business,  # noqa: PLR0915, PLR0912, PLR0911
     if auth_received_errs:
         return Error(HTTPStatus.BAD_REQUEST, auth_received_errs)
 
-    if validate_staff_payment(filing_json) and flags.is_on("enabled-deeper-permission-action"):
+    if validate_staff_payment(filing_json):
         required_permission = ListActionsPermissionsAllowed.STAFF_PAYMENT.value
         message = "Permission Denied - You do not have permissions to add a staff payment in this filing."
         error = PermissionService.check_user_permission(required_permission, message)
@@ -127,7 +127,7 @@ def _validate(business: Business,  # noqa: PLR0915, PLR0912, PLR0911
             return error
 
     # commenting out till certify stmt decision
-    # if validate_certify_name(filing_json) and flags.is_on('enabled-deeper-permission-action'):
+    # if validate_certify_name(filing_json):
     #     required_permission = ListActionsPermissionsAllowed.EDITABLE_CERTIFY_NAME.value # noqa: ERA001
     #     message = f'Permission Denied - You do not have permissions to change certified by in this filing.' # noqa: ERA001
     #     error = PermissionService.check_user_permission(required_permission, message) # noqa: ERA001

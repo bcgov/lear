@@ -27,6 +27,8 @@ from registry_schemas.example_data import FILING_HEADER, CONSENT_CONTINUATION_OU
 
 from tests.unit.models import factory_business, factory_completed_filing, get_cco_expiry_date
 
+pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
+
 date_format = '%Y-%m-%d'
 legal_name = 'Test name request'
 

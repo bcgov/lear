@@ -30,6 +30,8 @@ from registry_schemas.example_data import CONTINUATION_IN, CONTINUATION_IN_RELAT
 
 from tests.unit.services.filings.validations import create_party, create_party_address, lists_are_equal
 
+pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
+
 
 class MockResponse:
     """Mock http response."""

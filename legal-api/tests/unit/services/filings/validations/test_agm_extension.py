@@ -24,6 +24,8 @@ from legal_api.services.filings.validations.validation import validate
 from registry_schemas.example_data import FILING_HEADER
 from tests.unit.models import factory_business
 
+pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
+
 
 @pytest.mark.parametrize(
     'test_name, founding_date, agm_ext_json, expected_code, message',

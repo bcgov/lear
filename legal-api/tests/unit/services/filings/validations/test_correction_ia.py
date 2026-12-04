@@ -62,6 +62,8 @@ from tests.unit.models import (
 from tests.unit.services.filings.validations import lists_are_equal
 from tests.unit.services.utils import jwt_request_context
 
+pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
+
 
 date_format = '%Y-%m-%d'
 INCORPORATION_APPLICATION = copy.deepcopy(INCORPORATION_FILING_TEMPLATE)
