@@ -30,6 +30,8 @@ from registry_schemas.example_data import FILING_HEADER, REGISTRATION
 from tests.unit.services.filings.validations import create_party, create_party_address
 from tests.unit.services.utils import jwt_request_context
 
+pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
+
 now = datetime.now().strftime('%Y-%m-%d')
 
 GP_REGISTRATION = copy.deepcopy(FILING_HEADER)
@@ -356,7 +358,8 @@ def test_invalid_business_address(app, session, jwt, test_name, filing):
         ('general_user_greater', 'general', [BASIC_USER], timedelta(days=90), True),
         ('general_user_invalid_greater', 'general', [BASIC_USER], timedelta(days=91), False),
         ('general_user_lesser', 'general', [BASIC_USER], relativedelta(years=-10), True),
-        ('general_user_invalid_lesser', 'general', [BASIC_USER], relativedelta(years=-10, days=-1), False)
+        ('general_user_lesser_over_limit_with_permission', 'general', [BASIC_USER],
+         relativedelta(years=-10, days=-1), True)
     ]
 )
 def test_validate_start_date(app, session, jwt, test_name, username, roles, delta_date, is_valid):

@@ -43,6 +43,8 @@ from tests.unit.models import factory_address, factory_business, factory_busines
 from tests.unit.services.filings.validations import create_party, create_party_address, lists_are_equal
 from tests.unit.services.utils import jwt_request_context
 
+pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
+
 
 class MockResponse:
     """Mock http response."""
@@ -985,15 +987,17 @@ def test_in_future_effective_amalgamation_filing(mocker, app, session, jwt,
 
 
 @pytest.mark.parametrize(
-    'test_status, flag_enabled, has_permission, expected_code, expected_msg',
+    'test_status, is_affiliated, has_permission, expected_code, expected_msg',
     [
-        ('FAIL_FLAG_OFF', False, False, HTTPStatus.BAD_REQUEST, ['BC1234567', 'BC7654321']),
-         ('SUCCESS_AFFILIATED', False, False, None, None),
-         ('FAIL_FLAG_ON_WITH_PERMISSION', True, False, HTTPStatus.BAD_REQUEST, 'BC1234567'),
-        ('SUCCESS_FLAG_ON_WITH_PERMISSION', True, True, None, None)
+        ('UNAFFILIATED_NO_PERMISSION', False, False, HTTPStatus.BAD_REQUEST,
+         'Permission Denied - You do not have permissions to amalgamate an unaffiliated business.'),
+        ('UNAFFILIATED_WITH_PERMISSION', False, True, None, None),
+        ('AFFILIATED', True, False, None, None)
     ]
 )
-def test_is_business_affliated(mocker, app, session, jwt, test_status, flag_enabled, has_permission, expected_code, expected_msg):
+def test_amalgamating_business_affiliation_permission(
+    mocker, app, session, jwt, test_status, is_affiliated, has_permission, expected_code, expected_msg
+):
     """Assert valid amalgamating businesses is affliated."""
     account_id = '123456'
     filing = _get_amalg_template()
@@ -1020,13 +1024,18 @@ def test_is_business_affliated(mocker, app, session, jwt, test_status, flag_enab
                  return_value=False)
     mocker.patch('business_model.models.business.Business.find_by_identifier', side_effect=mock_find_by_identifier)
     mocker.patch('legal_api.resources.v2.business.business.AccountService.get_account_by_affiliated_identifier',
-                 return_value={'orgs': [{'id': account_id}]} if test_status in  'SUCCESS_AFFILIATED' else {})
+                 return_value={'orgs': [{'id': account_id}]} if is_affiliated else {})
 
-    mocker.patch.object(flags, 'is_on', return_value=flag_enabled)
+    permission_message = (
+        'Permission Denied - You do not have permissions to amalgamate an unaffiliated business.'
+    )
 
-    permission_error = None if has_permission else Error(
-        HTTPStatus.BAD_REQUEST, [{'message': 'Permission Denied - You do not have permissions to amalgamate an unaffiliated business.'}])
-    mocker.patch.object(PermissionService, 'check_user_permission', return_value=permission_error)
+    def check_permission(_permission, message=None):
+        if not has_permission and message == permission_message:
+            return Error(HTTPStatus.BAD_REQUEST, [{'message': message}])
+        return None
+
+    mocker.patch.object(PermissionService, 'check_user_permission', side_effect=check_permission)
 
     mocker.patch('legal_api.services.filings.validations.common_validations.AccountService.get_contacts', return_value={'contacts': [{'email': 'test@example.com'}]})
 
@@ -1038,27 +1047,23 @@ def test_is_business_affliated(mocker, app, session, jwt, test_status, flag_enab
         assert not err
     else:
         assert expected_code == err.code
-        if isinstance(expected_msg, list):
-            assert (f'{expected_msg[0]} is not affiliated with the currently selected BC Registries account.' ==
-                    err.msg[0]['error'])
-            assert (f'{expected_msg[1]} is not affiliated with the currently selected BC Registries account.' ==
-                    err.msg[1]['error'])
-        else:
-            error_msg = err.msg[0].get('error') or err.msg[0].get('message')
-            assert 'Permission Denied - You do not have permissions to amalgamate an unaffiliated business.' == error_msg
+        error_msg = err.msg[0].get('error') or err.msg[0].get('message')
+        assert expected_msg == error_msg
 
 
 @pytest.mark.parametrize(
-    'test_status, flag_enabled, has_permission, expected_code, expected_msg',
+    'test_status, good_standing, has_permission, expected_code, expected_msg',
     [
-        ('FAIL_FLAG_OFF', False, False, HTTPStatus.BAD_REQUEST, ['BC1234567', 'BC7654321']),
-         ('SUCCESS_GOOD_STANDING', False, False, None, None),
-         ('FAIL_FLAG_ON_WITH_PERMISSION', True, False, HTTPStatus.BAD_REQUEST, 'BC1234567'),
-        ('SUCCESS_FLAG_ON_WITH_PERMISSION', True, True, None, None)
+        ('NOT_GOOD_STANDING_NO_PERMISSION', False, False, HTTPStatus.BAD_REQUEST,
+         'Permission Denied - You do not have permissions to amalgamate a business not in good standing.'),
+        ('NOT_GOOD_STANDING_WITH_PERMISSION', False, True, None, None),
+        ('GOOD_STANDING', True, False, None, None)
     ]
 
 )
-def test_is_business_in_good_standing(mocker, app, session, jwt, test_status, flag_enabled, has_permission, expected_code, expected_msg):
+def test_amalgamating_business_good_standing_permission(
+    mocker, app, session, jwt, test_status, good_standing, has_permission, expected_code, expected_msg
+):
     """Assert valid amalgamating businesses is in good standing."""
     account_id = '123456'
     filing = _get_amalg_template()
@@ -1076,12 +1081,11 @@ def test_is_business_in_good_standing(mocker, app, session, jwt, test_status, fl
 
     def mock_find_by_identifier(identifier):
         utc_now = datetime.now(timezone.utc)
-        is_good_standing = test_status in ( 'SUCCESS_GOOD_STANDING', 'SUCCESS_FLAG_ON_WITH_PERMISSION')
         return Business(identifier=identifier,
                         legal_type=Business.LegalTypes.BCOMP.value,
                         state=Business.State.ACTIVE,
                         founding_date=utc_now,
-                        restoration_expiry_date=utc_now if not is_good_standing else None)
+                        restoration_expiry_date=utc_now if not good_standing else None)
 
     mocker.patch('legal_api.services.filings.validations.amalgamation_application.validate_name_request',
                  return_value=[])
@@ -1092,11 +1096,16 @@ def test_is_business_in_good_standing(mocker, app, session, jwt, test_status, fl
     mocker.patch('business_model.models.business.Business.find_by_identifier', side_effect=mock_find_by_identifier)
 
 
-    mocker.patch.object(flags, 'is_on', return_value=flag_enabled)
+    permission_message = (
+        'Permission Denied - You do not have permissions to amalgamate a business not in good standing.'
+    )
 
-    permission_error = None if has_permission else Error(
-        HTTPStatus.BAD_REQUEST, [{'message': 'Permission Denied - You do not have permissions to amalgamate business which is not in good standing.'}])
-    mocker.patch.object(PermissionService, 'check_user_permission', return_value=permission_error)
+    def check_permission(_permission, message=None):
+        if not has_permission and message == permission_message:
+            return Error(HTTPStatus.BAD_REQUEST, [{'message': message}])
+        return None
+
+    mocker.patch.object(PermissionService, 'check_user_permission', side_effect=check_permission)
 
     mocker.patch('legal_api.services.filings.validations.common_validations.AccountService.get_contacts', return_value={'contacts': [{'email': 'test@example.com'}]})
 
@@ -1108,12 +1117,8 @@ def test_is_business_in_good_standing(mocker, app, session, jwt, test_status, fl
         assert not err
     else:
         assert expected_code == err.code
-        if isinstance(expected_msg, list):
-            assert f'{expected_msg[0]} is not in good standing.' == err.msg[0]['error']
-            assert f'{expected_msg[1]} is not in good standing.' == err.msg[1]['error']
-        else:
-            error_msg = err.msg[0].get('error') or err.msg[0].get('message')
-            assert 'Permission Denied - You do not have permissions to amalgamate business which is not in good standing.' == error_msg
+        error_msg = err.msg[0].get('error') or err.msg[0].get('message')
+        assert expected_msg == error_msg
 
 
 @pytest.mark.parametrize(
@@ -1170,17 +1175,15 @@ def test_is_business_not_found(mocker, app, session, jwt, test_status, expected_
 
 
 @pytest.mark.parametrize(
-    'test_status, role, flag_enabled, has_permission, expected_code, expected_msg',
+    'test_status, role, has_permission, expected_code, expected_msg',
     [
-        ('FAIL_FLAG_OFF', BASIC_USER, False, False, HTTPStatus.BAD_REQUEST,
-         'Foreign Co. foreign corporation cannot be amalgamated except by Registries staff.'),
-        ('SUCCESS', STAFF_ROLE, False, False, None, None),
-        ('FAIL_FLAG_ON_NO_PERMISSION', BASIC_USER, True, False, HTTPStatus.BAD_REQUEST,
+        ('FAIL_NO_PERMISSION', BASIC_USER, False, HTTPStatus.BAD_REQUEST,
          'Permission Denied - You do not have permissions to amalgamate a foreign corporation.'),
-        ('SUCCESS_FLAG_ON_WITH_PERMISSION', BASIC_USER, True, True, None, None)
+        ('SUCCESS_WITH_PERMISSION', BASIC_USER, True, None, None),
+        ('SUCCESS_STAFF', STAFF_ROLE, False, None, None)
     ]
 )
-def test_amalgamating_foreign_business(mocker, app, session, jwt, test_status, role, flag_enabled, has_permission, expected_code, expected_msg):
+def test_amalgamating_foreign_business(mocker, app, session, jwt, test_status, role, has_permission, expected_code, expected_msg):
     """Assert valid amalgamating foreign business."""
     account_id = '123456'
     filing = _get_amalg_template()
@@ -1199,11 +1202,14 @@ def test_amalgamating_foreign_business(mocker, app, session, jwt, test_status, r
                  return_value=True)
     mocker.patch('business_model.models.business.Business.find_by_identifier', side_effect=mock_find_by_identifier)
 
-    mocker.patch.object(flags, 'is_on', return_value=flag_enabled)
+    permission_message = 'Permission Denied - You do not have permissions to amalgamate a foreign corporation.'
 
-    permission_error = None if has_permission else Error(
-        HTTPStatus.BAD_REQUEST, [{'message': 'Permission Denied - You do not have permissions to amalgamate a foreign corporation.'}])
-    mocker.patch.object(PermissionService, 'check_user_permission', return_value=permission_error)
+    def check_permission(_permission, message=None):
+        if not has_permission and role != STAFF_ROLE and message == permission_message:
+            return Error(HTTPStatus.BAD_REQUEST, [{'message': message}])
+        return None
+
+    mocker.patch.object(PermissionService, 'check_user_permission', side_effect=check_permission)
     
     mocker.patch('legal_api.services.filings.validations.common_validations.AccountService.get_contacts', return_value={'contacts': [{'email': 'test@example.com'}]})
 
@@ -1954,16 +1960,15 @@ def test_validate_amalgamation_effective_date(
 
 
 @pytest.mark.parametrize(
-    'test_name, flag_enabled, permission_error, expected_code, expected_msg',
+    'test_name, permission_error, expected_code, expected_msg',
     [
-        ('SUCCESS_FLAG_ON', True, None, None, None),
-        ('SUCCESS_FLAG_OFF', False, None, None, None),
-        ('FAIL_PERMISSION_ERROR', True, Error(HTTPStatus.FORBIDDEN, [{'error': 'Permission denied.'}]),
+        ('SUCCESS', None, None, None),
+        ('FAIL_PERMISSION_ERROR', Error(HTTPStatus.FORBIDDEN, [{'error': 'Permission denied.'}]),
             HTTPStatus.FORBIDDEN, 'Permission denied.'),
     ]
 )
-def test_amalgamation_permission_and_completing_party_flag(mocker, app, session, test_name, flag_enabled, permission_error, expected_code, expected_msg):
-    """Test validate_permission_and_completing_party is called when flag is enabled."""
+def test_amalgamation_permission_and_completing_party(mocker, app, session, test_name, permission_error, expected_code, expected_msg):
+    """Test validate_permission_and_completing_party is always called."""
     account_id = '123456'
     filing = {'filing': {}}
     filing['filing']['header'] = {
@@ -1990,28 +1995,23 @@ def test_amalgamation_permission_and_completing_party_flag(mocker, app, session,
     mocker.patch('legal_api.services.filings.validations.amalgamation_application.validate_offices_addresses', return_value=[])
     mocker.patch('legal_api.services.filings.validations.amalgamation_application.validate_amalgamation_court_order', return_value=[])
 
-    mocker.patch.object(flags, 'is_on', return_value=flag_enabled)
     mock_validate_permission = mocker.patch(
         'legal_api.services.filings.validations.amalgamation_application.validate_permission_and_completing_party', return_value=permission_error)
     
     with app.test_request_context(headers={'account-id': account_id}):
         err = validate(None, filing, account_id)
 
-    if flag_enabled:
-        mock_validate_permission.assert_called_once()
-        call_args = mock_validate_permission.call_args
-        assert call_args[0][0] is None 
-        assert call_args[0][1] == filing 
-        assert call_args[0][2] == 'amalgamationApplication' 
-        check_options = call_args[0][4] 
+    mock_validate_permission.assert_called_once()
+    call_args = mock_validate_permission.call_args
+    assert call_args[0][0] is None
+    assert call_args[0][1] == filing
+    assert call_args[0][2] == 'amalgamationApplication'
+    check_options = call_args[0][4]
 
-        assert check_options.get('check_name') is False
-        assert check_options.get('check_email') is True
-        assert check_options.get('check_address') is False
-        assert check_options.get('check_document_email') is True
-    else:
-        # When flag is off
-        mock_validate_permission.assert_not_called()
+    assert check_options.get('check_name') is False
+    assert check_options.get('check_email') is True
+    assert check_options.get('check_address') is False
+    assert check_options.get('check_document_email') is True
     if expected_code:
         assert err is not None
         assert err.code == expected_code
@@ -2068,10 +2068,11 @@ def _setup_colin_amalgamation_mocks(mocker, affiliated=True):
         ('HISTORICAL', f'Cannot amalgamate with {COLIN_IDENTIFIER} which is in historical state.'),
         ('FUTURE_EFFECTIVE', f'{COLIN_IDENTIFIER} has a draft, pending or future effective filing.'),
         ('FROZEN', f'{COLIN_IDENTIFIER} is frozen.'),
-        ('NOT_AFFILIATED', f'{COLIN_IDENTIFIER} is not affiliated with the currently '
-                           'selected BC Registries account.'),
-        ('NOT_GOOD_STANDING', f'{COLIN_IDENTIFIER} is not in good standing.'),
-        ('GOOD_STANDING_UNKNOWN', f'{COLIN_IDENTIFIER} is not in good standing.'),
+        ('NOT_AFFILIATED', 'Permission Denied - You do not have permissions to amalgamate an unaffiliated business.'),
+        ('NOT_GOOD_STANDING',
+         'Permission Denied - You do not have permissions to amalgamate a business not in good standing.'),
+        ('GOOD_STANDING_UNKNOWN',
+         'Permission Denied - You do not have permissions to amalgamate a business not in good standing.'),
         ('OUT_OF_SCOPE_TYPE', f'A business with identifier:{COLIN_IDENTIFIER} not found.'),
         ('COLIN_404', f'A business with identifier:{COLIN_IDENTIFIER} not found.'),
         ('COLIN_500', f'Unable to verify {COLIN_IDENTIFIER} - COLIN is unavailable, try again.'),
@@ -2105,10 +2106,28 @@ def test_colin_amalgamating_business(mocker, app, session, jwt, test_status, exp
         'legal_api.services.filings.validations.amalgamation_application.colin.get_snapshot',
         return_value=snapshot_responses.get(test_status, _mock_colin_snapshot_response()))
 
+    permission_check = mocker.patch.object(
+        PermissionService,
+        'check_user_permission',
+        side_effect=lambda _permission, message=None: (
+            Error(HTTPStatus.BAD_REQUEST, [{'message': message}])
+            if (
+                test_status in ('NOT_AFFILIATED', 'NOT_GOOD_STANDING', 'GOOD_STANDING_UNKNOWN')
+                and message == expected_msg
+            )
+            else None
+        )
+    )
+
     with jwt_request_context(app, jwt, [BASIC_USER], 'basic-user', account_id):
         err = validate(None, filing, account_id)
 
     get_snapshot.assert_called_once_with(COLIN_IDENTIFIER)
+    if test_status in ('NOT_AFFILIATED', 'NOT_GOOD_STANDING', 'GOOD_STANDING_UNKNOWN'):
+        assert any(
+            call.kwargs.get('message') == expected_msg
+            for call in permission_check.call_args_list
+        )
 
     if expected_msg is None:
         assert not err
@@ -2357,18 +2376,24 @@ def _setup_basic_expro_amalgamation(mocker) -> dict:
     return filing
 
 
-def test_expro_amalgamating_business_staff_only(mocker, app, session, jwt):
-    """Assert a non-staff user cannot amalgamate an extraprovincial."""
+def test_expro_amalgamating_business_without_override_permission(mocker, app, session, jwt):
+    """Assert a non-staff user without override permission cannot amalgamate an extraprovincial."""
     account_id = '123456'
     filing = _setup_basic_expro_amalgamation(mocker)
     filing['filing']['amalgamationApplication']['nameRequest']['nrNumber'] = 'NR 1234567'
 
+    permission_error = Error(
+        HTTPStatus.BAD_REQUEST,
+        [{'message': 'Permission Denied - You do not have permissions to amalgamate a foreign corporation.'}]
+    )
+    mocker.patch.object(PermissionService, 'check_user_permission', return_value=permission_error)
     with jwt_request_context(app, jwt, [BASIC_USER], 'basic-user', account_id):
         err = validate(None, filing, account_id)
 
     assert err.code == HTTPStatus.BAD_REQUEST
-    assert ('EXPRO TEST COMPANY LTD. foreign corporation cannot be amalgamated except by Registries staff.'
-            in [x['error'] for x in err.msg])
+    assert 'Permission Denied - You do not have permissions to amalgamate a foreign corporation.' in [
+        x.get('error') or x.get('message') for x in err.msg
+    ]
 
 
 def test_expro_name_not_adoptable(mocker, app, session, jwt):

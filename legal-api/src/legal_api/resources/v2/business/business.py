@@ -302,10 +302,7 @@ def set_ar_reminder(identifier):
                         f"You are not authorized to update the ar reminder for {identifier}."}), \
             HTTPStatus.FORBIDDEN
 
-    if (
-        flags.is_on("enable-permissions-for-action") and
-        PermissionService.check_user_permission(ListActionsPermissionsAllowed.AR_REMINDER_OPT_OUT.value)
-    ):
+    if PermissionService.check_user_permission(ListActionsPermissionsAllowed.AR_REMINDER_OPT_OUT.value):
         return (
             jsonify({
                 "message": (

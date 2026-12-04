@@ -49,7 +49,7 @@ ROLE_LOOKUP = {
 
 
 def _mock_draft_rebase_flag(monkeypatch, enabled, bypass_types=('annualReport',)):
-    """Mock the draftRebaseChecks value and the bypass allowlist, pin the permission flag off.
+    """Mock the draftRebaseChecks value and the bypass allowlist.
 
     Every other flag is delegated. The default allowlist covers the annualReport
     drafts these tests use, since ownership enforcement is scoped to it.
@@ -58,8 +58,6 @@ def _mock_draft_rebase_flag(monkeypatch, enabled, bypass_types=('annualReport',)
     flag_value = flags.value
 
     def _is_on(flag, *args, **kwargs):
-        if flag == 'enable-permissions-for-action':
-            return False
         return flag_is_on(flag, *args, **kwargs)
 
     def _value(flag, *args, **kwargs):

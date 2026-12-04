@@ -27,6 +27,8 @@ from tests.unit.services.filings.validations import lists_are_equal
 from tests.unit.services.filings.validations.change_of_director import add_director, setup_business
 from registry_schemas.example_data import CHANGE_OF_DIRECTORS, FILING_HEADER
 
+pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
+
 
 # Sentinel for cases whose blank/whitespace rule moved into business-schemas: the filing is now
 # rejected by schema validation (HTTP 422) instead of the legal-api business check (HTTP 400).

@@ -29,6 +29,8 @@ from tests.unit import MockResponse
 from tests.unit.models import factory_business, factory_completed_filing
 from tests.unit.services.utils import jwt_request_context
 
+pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
+
 CHANGE_OF_REGISTRATION_APPLICATION = copy.deepcopy(CHANGE_OF_REGISTRATION_TEMPLATE)
 
 GP_CORRECTION_REGISTRATION_APPLICATION = copy.deepcopy(CORRECTION_REGISTRATION)

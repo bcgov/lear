@@ -25,6 +25,8 @@ from legal_api.services.filings.validations.validation import validate
 from registry_schemas.example_data import FILING_HEADER
 from tests.unit.models import factory_business, factory_party_role
 
+pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
+
 
 VALID_ADDRESS = {
     'streetAddress': '123 A St',

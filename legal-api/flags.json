@@ -51,8 +51,6 @@
       "dissolution.delay",
       "transition"
     ],
-    "enable-permissions-for-action": false,
-    "enabled-deeper-permission-action": false,
     "enable-edit-completing-party-permission": false,
     "enabled-specific-filings": "",
     "involuntary-dissolution-filter": {

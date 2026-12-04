@@ -677,11 +677,7 @@ class ListFilingResource:  # pylint: disable=too-many-public-methods
         if err := PermissionService.check_filing_enabled(filing_type, filing_sub_type):
             return jsonify(err.msg), err.code
 
-        if (
-            flags.is_on("enable-permissions-for-action")
-            and
-            not PermissionService.has_permissions_for_action(filing_type, legal_type, filing_sub_type)
-        ):
+        if not PermissionService.has_permissions_for_action(filing_type, legal_type, filing_sub_type):
             return (
                 jsonify({
                     "message": (

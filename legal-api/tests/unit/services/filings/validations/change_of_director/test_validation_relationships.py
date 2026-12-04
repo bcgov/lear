@@ -26,6 +26,8 @@ from registry_schemas.example_data import CHANGE_OF_DIRECTORS, CHANGE_OF_DIRECTO
 from tests.unit.services.filings.validations import lists_are_equal
 from tests.unit.services.filings.validations.change_of_director import add_director, build_cod_filing, setup_business
 
+pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
+
 FOUNDING_DATE = datetime.utcnow() - datedelta.datedelta(years=10)
 APPOINTMENT_DATE = (datetime.utcnow() - datedelta.datedelta(years=5)).date().isoformat()
 

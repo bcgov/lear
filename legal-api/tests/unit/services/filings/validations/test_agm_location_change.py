@@ -23,6 +23,8 @@ from legal_api.services.filings.validations.validation import validate
 from registry_schemas.example_data import AGM_LOCATION_CHANGE, FILING_HEADER
 from tests.unit.models import factory_business
 
+pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
+
 
 # Sentinel for cases whose blank/whitespace rule moved into business-schemas: the filing is now
 # rejected by schema validation (HTTP 422) instead of the legal-api business check (HTTP 400).
