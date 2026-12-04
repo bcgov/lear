@@ -792,20 +792,27 @@ def format_in_dissolution_data(data: dict, config=None) -> dict:
         furnishing['furnishing_type'] = 'MAIL'  # as placeholder
         furnishing['furnishing_name'] = 'DISSOLUTION_COMMENCEMENT_NO_AR' if overdue_ar \
             else 'DISSOLUTION_COMMENCEMENT_NO_TR'
-    else:
+    elif corp_state in ['D2F', 'D2T'] :
         # stage 2
         batch_processiong['step'] = 'WARNING_LEVEL_2'
+        stage2_date = in_dissolution_data['e_event_dt_str']
         overdue_ar = True if corp_state == 'D2F' else False
         batch_processiong['meta_data'] = {
             **batch_processiong['meta_data'],
             'overdueARs': overdue_ar,
             'overdueTransition': not overdue_ar,
-            'stage_2_date': utc_now_str,
+            'stage_2_date': stage2_date,
         }
 
         furnishing['furnishing_type'] = 'GAZETTE'
         furnishing['furnishing_name'] = 'INTENT_TO_DISSOLVE'
+        furnishing['processed_data'] = stage2_date
 
+        furnishing['meta_data'].update({
+                'overdueARs': overdue_ar,
+                'overdueTransition': not overdue_ar,
+            })
+        batch_processiong['trigger_date'] = in_dissolution_data['e_trigger_dts_str']
     return formatted_in_dissolution
 
 
