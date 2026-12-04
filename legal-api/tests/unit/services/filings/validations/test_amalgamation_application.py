@@ -2952,3 +2952,18 @@ def test_amalgamation_entity_not_enabled(mocker, app, session, jwt, flag_value):
     assert err.code == HTTPStatus.FORBIDDEN
     assert err.msg[0]['error'] == 'CP is not enabled for amalgamation entities.'
     
+
+def test_amalgamation_entity_flag_targets_user_and_account(mocker, app, session, jwt):
+    """Assert the enabled-entities flag is evaluated for the request's user and account."""
+    account_id = '123456'
+    filing = _get_coop_amalg_template()
+    _setup_coop_amalgamation_mocks(mocker)
+    flag_mock = mocker.patch.object(flags, 'value', return_value='BC')
+
+    with jwt_request_context(app, jwt, [STAFF_ROLE], 'staff-user', account_id):
+        err = validate(None, filing, account_id)
+
+    assert err.code == HTTPStatus.FORBIDDEN
+    flag_args = next(c.args for c in flag_mock.call_args_list if c.args[0] == 'supported-amalgamation-entities')
+    assert flag_args[1].username == 'staff-user'
+    assert flag_args[2] == account_id

@@ -49,6 +49,7 @@ from legal_api.services.filings.validations.special_resolution import (
     validate_signing_date,
 )
 from legal_api.services.permissions import ListActionsPermissionsAllowed, PermissionService
+from legal_api.services.request_context import get_request_context
 from legal_api.services.utils import get_date, get_str
 from legal_api.utils.auth import jwt
 
@@ -90,7 +91,10 @@ def validate(amalgamation_json: dict, account_id) -> Error | None:
         return msg  # Cannot continue validation without legal_type
 
     # (flags.value is None when the flag client is unavailable - treat as nothing enabled)
-    enabled_legal_types = (flags.value("supported-amalgamation-entities") or "").split()
+    request_context = get_request_context()
+    enabled_legal_types = (flags.value("supported-amalgamation-entities",
+                                       request_context.user,
+                                       request_context.account_id) or "").split()
     if legal_type not in enabled_legal_types:
         return Error(HTTPStatus.FORBIDDEN,
                      [{"error": babel(f"{legal_type} is not enabled for amalgamation entities.")}])
