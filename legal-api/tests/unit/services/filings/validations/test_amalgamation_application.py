@@ -83,6 +83,18 @@ def _get_amalg_template():
     return filing
 
 
+def _mock_permission_check(mocker, denied_messages):
+    """Mock permission checks, denying only the supplied messages."""
+    denied_messages = set(denied_messages)
+
+    def check_permission(_permission, message=None):
+        if message in denied_messages:
+            return Error(HTTPStatus.BAD_REQUEST, [{'message': message}])
+        return None
+
+    return mocker.patch.object(PermissionService, 'check_user_permission', side_effect=check_permission)
+
+
 def test_invalid_nr_amalgamation(mocker, app, session):
     """Assert that nr is invalid."""
     filing = _get_amalg_template()
@@ -1030,12 +1042,8 @@ def test_amalgamating_business_affiliation_permission(
         'Permission Denied - You do not have permissions to amalgamate an unaffiliated business.'
     )
 
-    def check_permission(_permission, message=None):
-        if not has_permission and message == permission_message:
-            return Error(HTTPStatus.BAD_REQUEST, [{'message': message}])
-        return None
-
-    mocker.patch.object(PermissionService, 'check_user_permission', side_effect=check_permission)
+    denied_messages = [] if has_permission else [permission_message]
+    _mock_permission_check(mocker, denied_messages)
 
     mocker.patch('legal_api.services.filings.validations.common_validations.AccountService.get_contacts', return_value={'contacts': [{'email': 'test@example.com'}]})
 
@@ -1100,12 +1108,8 @@ def test_amalgamating_business_good_standing_permission(
         'Permission Denied - You do not have permissions to amalgamate a business not in good standing.'
     )
 
-    def check_permission(_permission, message=None):
-        if not has_permission and message == permission_message:
-            return Error(HTTPStatus.BAD_REQUEST, [{'message': message}])
-        return None
-
-    mocker.patch.object(PermissionService, 'check_user_permission', side_effect=check_permission)
+    denied_messages = [] if has_permission else [permission_message]
+    _mock_permission_check(mocker, denied_messages)
 
     mocker.patch('legal_api.services.filings.validations.common_validations.AccountService.get_contacts', return_value={'contacts': [{'email': 'test@example.com'}]})
 
@@ -1203,13 +1207,8 @@ def test_amalgamating_foreign_business(mocker, app, session, jwt, test_status, r
     mocker.patch('business_model.models.business.Business.find_by_identifier', side_effect=mock_find_by_identifier)
 
     permission_message = 'Permission Denied - You do not have permissions to amalgamate a foreign corporation.'
-
-    def check_permission(_permission, message=None):
-        if not has_permission and role != STAFF_ROLE and message == permission_message:
-            return Error(HTTPStatus.BAD_REQUEST, [{'message': message}])
-        return None
-
-    mocker.patch.object(PermissionService, 'check_user_permission', side_effect=check_permission)
+    denied_messages = [permission_message] if not has_permission and role != STAFF_ROLE else []
+    _mock_permission_check(mocker, denied_messages)
     
     mocker.patch('legal_api.services.filings.validations.common_validations.AccountService.get_contacts', return_value={'contacts': [{'email': 'test@example.com'}]})
 
@@ -2106,24 +2105,15 @@ def test_colin_amalgamating_business(mocker, app, session, jwt, test_status, exp
         'legal_api.services.filings.validations.amalgamation_application.colin.get_snapshot',
         return_value=snapshot_responses.get(test_status, _mock_colin_snapshot_response()))
 
-    permission_check = mocker.patch.object(
-        PermissionService,
-        'check_user_permission',
-        side_effect=lambda _permission, message=None: (
-            Error(HTTPStatus.BAD_REQUEST, [{'message': message}])
-            if (
-                test_status in ('NOT_AFFILIATED', 'NOT_GOOD_STANDING', 'GOOD_STANDING_UNKNOWN')
-                and message == expected_msg
-            )
-            else None
-        )
-    )
+    denied_statuses = ('NOT_AFFILIATED', 'NOT_GOOD_STANDING', 'GOOD_STANDING_UNKNOWN')
+    denied_messages = [expected_msg] if test_status in denied_statuses else []
+    permission_check = _mock_permission_check(mocker, denied_messages)
 
     with jwt_request_context(app, jwt, [BASIC_USER], 'basic-user', account_id):
         err = validate(None, filing, account_id)
 
     get_snapshot.assert_called_once_with(COLIN_IDENTIFIER)
-    if test_status in ('NOT_AFFILIATED', 'NOT_GOOD_STANDING', 'GOOD_STANDING_UNKNOWN'):
+    if test_status in denied_statuses:
         assert any(
             call.kwargs.get('message') == expected_msg
             for call in permission_check.call_args_list
