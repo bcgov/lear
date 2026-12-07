@@ -26,6 +26,7 @@ import requests
 from flask import current_app
 
 from business_common.utils.relationship_party import PARTY_SHAPE_FILING_TYPES, get_parties
+from business_emailer.services import flags
 from business_model.models import Business, Filing
 from business_model.utils.legislation_datetime import LegislationDatetime
 
@@ -198,6 +199,26 @@ def get_org_id_for_temp_identifier(identifier, token: str) -> int:
     return orgs[0].get("id")  # Temp identifer cannot be present in more than one account
 
 
+NEW_NOTIFY_TEMPLATES_FLAG = "enable-new-notify-email-templates"
+NEW_NOTIFY_TEMPLATES_DIR = "v2"
+
+
+def get_template_path(relative_path: str) -> Path:
+    """Return the path of a template, preferring its new-notify variant when the flag is on.
+
+    The new notify service renders markdown per CommonMark, so a single newline no longer
+    breaks a line. Templates under ``{TEMPLATE_PATH}/v2`` use markdown hard breaks for it,
+    while the originals keep working with the legacy service. A template without a v2
+    variant falls back to the original.
+    """
+    base = Path(current_app.config.get("TEMPLATE_PATH"))
+    if flags.is_on(NEW_NOTIFY_TEMPLATES_FLAG):
+        variant = base / NEW_NOTIFY_TEMPLATES_DIR / relative_path
+        if variant.is_file():
+            return variant
+    return base / relative_path
+
+
 def substitute_template_parts(template_code: str, file_type = "html") -> str:
     """Substitute template parts in main template.
 
@@ -249,8 +270,7 @@ def substitute_template_parts(template_code: str, file_type = "html") -> str:
 
     # substitute template parts - marked up by [[filename]]
     for template_part in template_parts:
-        template_part_code = (Path(f'{current_app.config.get("TEMPLATE_PATH")}/common/{template_part}.{file_type}')
-                              .read_text(encoding="utf-8"))
+        template_part_code = get_template_path(f"common/{template_part}.{file_type}").read_text(encoding="utf-8")
         template_code = template_code.replace(f"[[{template_part}.{file_type}]]", template_part_code)
 
     return template_code
@@ -282,10 +302,8 @@ def get_filing_document(business_identifier, filing_id, document_type, token, re
 
 def get_filled_template(filing_type: str, is_future_effective_paid: bool):
     """Return the filled email template for the filing type."""
-    path = f'{current_app.config.get("TEMPLATE_PATH")}/{filing_type}.md'
-    if is_future_effective_paid:
-        path = f'{current_app.config.get("TEMPLATE_PATH")}/{filing_type}-future.md'
-    template = Path(path).read_text()
+    file_name = f"{filing_type}-future.md" if is_future_effective_paid else f"{filing_type}.md"
+    template = get_template_path(file_name).read_text()
 
     return substitute_template_parts(template, "md")
 

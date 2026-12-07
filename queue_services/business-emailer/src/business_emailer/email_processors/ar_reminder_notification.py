@@ -14,13 +14,12 @@
 """Email processing actions for annual report reminder notification."""
 from __future__ import annotations
 
-from pathlib import Path
-
 from flask import current_app
 from jinja2 import Template
 
 from business_emailer.email_processors import (
     get_recipient_from_auth,
+    get_template_path,
     get_unaffiliated_invite,
     substitute_template_parts,
 )
@@ -35,7 +34,7 @@ def process(email_msg: dict, token: str) -> dict:
     business = Business.find_by_internal_id(email_msg["businessId"])
 
     # get template and fill in parts
-    template = Path(f'{current_app.config.get("TEMPLATE_PATH")}/AR-REMINDER.md').read_text(encoding="utf-8")
+    template = get_template_path("AR-REMINDER.md").read_text(encoding="utf-8")
     filled_template = substitute_template_parts(template, "md")
 
     business_number = None

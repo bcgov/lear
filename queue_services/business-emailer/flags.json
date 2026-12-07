@@ -1,5 +1,6 @@
 {
     "flagValues": {
-        "disable-specific-service-provider": true
+        "disable-specific-service-provider": true,
+        "enable-new-notify-email-templates": true
     }
 }

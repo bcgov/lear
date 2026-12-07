@@ -15,7 +15,6 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
 
 import pycountry
 from flask import current_app
@@ -25,6 +24,7 @@ from business_emailer.email_processors import (
     get_filing_document,
     get_filing_info,
     get_recipients,
+    get_template_path,
     substitute_template_parts,
 )
 from business_model.models import Business, Filing, ReviewResult
@@ -98,8 +98,7 @@ def process(email_info: dict, token: str) -> dict:  # pylint: disable=too-many-l
 
     # get template and fill in parts
     template_suffix = CONTINUATION_IN_AUTHORIZATION_TEMPLATE_SUFFIXES[status]
-    template = (Path(f'{current_app.config.get("TEMPLATE_PATH")}/{filing_type}-{template_suffix}.md')
-                .read_text(encoding="utf-8"))
+    template = get_template_path(f"{filing_type}-{template_suffix}.md").read_text(encoding="utf-8")
     filled_template = substitute_template_parts(template, "md")
     jnja_template = Template(filled_template, autoescape=True)
 

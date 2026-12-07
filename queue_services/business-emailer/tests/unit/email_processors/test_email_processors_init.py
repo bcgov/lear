@@ -21,15 +21,18 @@ from business_model.models import Business
 from unittest.mock import patch
 
 from business_emailer.email_processors import (
+    NEW_NOTIFY_TEMPLATES_FLAG,
     get_account_by_affiliated_identifier,
     get_filled_template,
     get_org_id_for_temp_identifier,
     get_party_emails,
     get_recipients,
     get_subject,
+    get_template_path,
     get_unaffiliated_invite,
     substitute_template_parts,
 )
+from business_emailer.services import flags
 
 from tests.unit import CONTACT_POINT
 
@@ -135,6 +138,43 @@ def test_substitute_template_parts_md_replaces_all_md_parts(app):
         '[[what-happens-next.md]]',
     ]:
         assert marker not in result
+
+
+@pytest.fixture
+def new_notify_flag(monkeypatch):
+    """Turn the new-notify templates flag on or off for a test."""
+    def _set(enabled: bool):
+        monkeypatch.setattr(flags, 'is_on', lambda flag: enabled and flag == NEW_NOTIFY_TEMPLATES_FLAG)
+    return _set
+
+
+@pytest.mark.parametrize('enabled, expected_dir', [(False, 'common'), (True, 'v2/common')])
+def test_get_template_path_prefers_v2_variant_when_flag_on(app, new_notify_flag, enabled, expected_dir):
+    """Assert that get_template_path picks the v2 variant only when the flag is on."""
+    new_notify_flag(enabled)
+    with app.app_context():
+        path = get_template_path('common/business-registry-footer.md')
+    assert path.is_file()
+    assert path.as_posix().endswith(f'/{expected_dir}/business-registry-footer.md')
+
+
+def test_get_template_path_falls_back_without_v2_variant(app, new_notify_flag):
+    """Assert that a template without a v2 variant falls back to the original even when the flag is on."""
+    new_notify_flag(True)
+    with app.app_context():
+        path = get_template_path('common/what-happens-next.md')
+    assert path.is_file()
+    assert '/v2/' not in path.as_posix()
+
+
+@pytest.mark.parametrize('enabled', [False, True])
+def test_substitute_template_parts_md_footer_hard_breaks_follow_flag(app, new_notify_flag, enabled):
+    """Assert that the footer uses markdown hard breaks only when the flag is on."""
+    new_notify_flag(enabled)
+    with app.app_context():
+        result = substitute_template_parts('[[business-registry-footer.md]]', 'md')
+    assert ('Toll Free: [1-877-526-1526](tel:+18775261526)\\\n' in result) is enabled
+    assert 'BC Registries and Digital Services' in result
 
 
 def test_substitute_template_parts_html_does_not_replace_md_markers(app):

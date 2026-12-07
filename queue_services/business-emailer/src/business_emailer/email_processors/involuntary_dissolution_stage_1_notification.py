@@ -17,13 +17,12 @@ from __future__ import annotations
 import base64
 from datetime import UTC, datetime
 from http import HTTPStatus
-from pathlib import Path
 
 import requests
 from flask import current_app
 from jinja2 import Template
 
-from business_emailer.email_processors import substitute_template_parts
+from business_emailer.email_processors import get_template_path, substitute_template_parts
 from business_model.models import Business, Furnishing
 
 PROCESSABLE_FURNISHING_NAMES = [
@@ -96,9 +95,7 @@ def process(email_info: dict, token: str) -> dict:
         extra_provincials = get_extra_provincials(jurisdictions_response)
 
     # get template
-    template = Path(
-        f'{current_app.config.get("TEMPLATE_PATH")}/dissolution-involuntary-stage-1.md'
-    ).read_text(encoding="utf-8")
+    template = get_template_path("dissolution-involuntary-stage-1.md").read_text(encoding="utf-8")
     filled_template = substitute_template_parts(template, "md")
     # render template with vars
     jnja_template = Template(filled_template, autoescape=True)

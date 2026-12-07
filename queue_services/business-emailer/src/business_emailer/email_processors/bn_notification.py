@@ -14,12 +14,15 @@
 """Email processing rules and actions for business number notification."""
 from __future__ import annotations
 
-from pathlib import Path
-
 from flask import current_app
 from jinja2 import Template
 
-from business_emailer.email_processors import get_recipient_from_auth, get_recipients, substitute_template_parts
+from business_emailer.email_processors import (
+    get_recipient_from_auth,
+    get_recipients,
+    get_template_path,
+    substitute_template_parts,
+)
 from business_emailer.email_processors.util import NOT_AVAILABLE, get_legal_type_key
 from business_model.models import Business, Filing, PartyRole
 
@@ -41,7 +44,7 @@ def process(email_msg: dict) -> dict:
     current_app.logger.debug("bn notification: %s", email_msg)
 
     # get template and fill in parts
-    template = Path(f'{current_app.config.get("TEMPLATE_PATH")}/bnGenerated.md').read_text()
+    template = get_template_path("bnGenerated.md").read_text()
     filled_template = substitute_template_parts(template, "md")
 
     # get filing and business json
@@ -77,7 +80,7 @@ def process_bn_move(email_msg: dict, token: str) -> dict:
     current_app.logger.debug("bn move notification: %s", email_msg)
 
     # get template and fill in parts
-    template = Path(f'{current_app.config.get("TEMPLATE_PATH")}/bnMove.md').read_text()
+    template = get_template_path("bnMove.md").read_text()
     filled_template = substitute_template_parts(template, "md")
 
     # get filing and business json
