@@ -282,6 +282,44 @@ def test_get_completed_temp_business_filing_public_user(app, session, client, re
     assert rv.json['filing']['business']['identifier'] == business.identifier
 
 
+@pytest.mark.parametrize('test_name, is_temp_reg, gate_on, expected', [
+    ('business filing', False, True, HTTPStatus.FORBIDDEN),
+    ('business filing with the gate off', False, False, HTTPStatus.OK),
+    ('bootstrap filing', True, True, HTTPStatus.FORBIDDEN),
+])
+def test_get_filing_without_view_access(app, session, client, requests_mock, jwt, monkeypatch,
+                                        test_name, is_temp_reg, gate_on, expected):
+    """Assert a logged in user without view access gets 403 (not 401) for a single filing when authV2Filing is on."""
+    mock_new_feature(monkeypatch, 'authV2Filing', gate_on)
+
+    if is_temp_reg:
+        identifier = 'Tb31yQIuBw'
+        temp_reg = RegistrationBootstrap()
+        temp_reg._identifier = identifier
+        temp_reg.save()
+        json_data = copy.deepcopy(FILING_HEADER)
+        json_data['filing']['header']['name'] = 'incorporationApplication'
+        del json_data['filing']['business']
+        json_data['filing']['incorporationApplication'] = copy.deepcopy(INCORPORATION)
+        filing = factory_pending_filing(None, json_data)
+        filing.temp_reg = identifier
+        filing.save()
+        url = f'/api/v2/businesses/{identifier}/filings'
+    else:
+        identifier = 'CP7654321'
+        business = factory_business(identifier)
+        filing = factory_completed_filing(business, copy.deepcopy(ANNUAL_REPORT))
+        url = f'/api/v2/businesses/{identifier}/filings/{filing.id}'
+
+    requests_mock.get(f"{app.config.get('AUTH_SVC_URL')}/entities/{identifier}/authorizations", json={'roles': []})
+
+    rv = client.get(url, headers=create_header(jwt, [PUBLIC_USER], identifier))
+
+    assert rv.status_code == expected
+    if expected == HTTPStatus.FORBIDDEN:
+        assert rv.json['message'] == f'You are not authorized to view filing {identifier}.'
+
+
 def test_get_filings_tramway_uses_ledger_listing(session, client, jwt, mocker):
     """Assert real tramway numbers use ledger listing, not the temp-reg path."""
     identifier = 'TMY0000008'

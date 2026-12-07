@@ -752,7 +752,7 @@ def test_get_business_with_unauthoized_role(app, session, client, jwt, monkeypat
         assert rv.status_code == HTTPStatus.OK
     else:
         rv = client.get('/api/v2/businesses/' + identifier, headers=headers)
-        assert rv.status_code == (HTTPStatus.UNAUTHORIZED if auth_check_on else HTTPStatus.OK)
+        assert rv.status_code == (HTTPStatus.FORBIDDEN if auth_check_on else HTTPStatus.OK)
 
 
 def test_get_business_with_correction_filings(session, client, jwt):
