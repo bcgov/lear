@@ -97,7 +97,7 @@ def test_not_authorized(session, client, jwt):
     rv = client.get(f'/api/v2/businesses/{business.identifier}/filings/{filing.id}/documents',
                     headers=create_header(jwt, MISSING_ROLES, business.identifier))
 
-    assert rv.status_code == HTTPStatus.UNAUTHORIZED
+    assert rv.status_code == HTTPStatus.FORBIDDEN
     assert rv.json.get('message')
     assert business.identifier in rv.json.get('message')
 

@@ -688,7 +688,7 @@ def test_post_not_authorized_draft_ar(
                      headers=create_header(jwt, [BASIC_USER], 'WRONGUSER')
                      )
 
-    assert rv.status_code == HTTPStatus.UNAUTHORIZED
+    assert rv.status_code == HTTPStatus.FORBIDDEN
 
 
 def test_post_not_allowed_historical(
@@ -704,7 +704,7 @@ def test_post_not_allowed_historical(
                      headers=create_header(jwt, [BASIC_USER], 'WRONGUSER')
                      )
 
-    assert rv.status_code == HTTPStatus.UNAUTHORIZED
+    assert rv.status_code == HTTPStatus.FORBIDDEN
 
 
 def test_post_allowed_historical(session, client, jwt):
@@ -1450,7 +1450,19 @@ def test_delete_filing_not_authorized(session, client, jwt):
 
     rv = client.delete(f'/api/v2/businesses/{identifier}/filings/{filings.id}', headers=headers)
 
-    assert rv.status_code == HTTPStatus.UNAUTHORIZED
+    assert rv.status_code == HTTPStatus.FORBIDDEN
+
+
+def test_patch_filing_not_authorized(session, client, jwt):
+    """Assert a user without edit access to the business gets 403 when resetting a filing."""
+    identifier = 'CP7654321'
+    business = factory_business(identifier)
+    filing = factory_filing(business, ANNUAL_REPORT)
+    headers = create_header(jwt, ['BAD ROLE'], identifier)
+
+    rv = client.patch(f'/api/v2/businesses/{identifier}/filings/{filing.id}', json={}, headers=headers)
+
+    assert rv.status_code == HTTPStatus.FORBIDDEN
 
 
 ULC_LTD_DELETION_LOCKED_MESSAGE: Final = 'You must complete this alteration filing to become a BC Benefit Company.'

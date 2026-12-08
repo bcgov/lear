@@ -40,7 +40,7 @@ def get_court_orders(identifier, court_order_id=None):
     if not authorized(identifier, jwt, action=["view"]):
         return jsonify({"message":
                         f"You are not authorized to view court orders for {identifier}."}), \
-            HTTPStatus.UNAUTHORIZED
+            HTTPStatus.FORBIDDEN
 
     # return the matching court order
     if court_order_id:

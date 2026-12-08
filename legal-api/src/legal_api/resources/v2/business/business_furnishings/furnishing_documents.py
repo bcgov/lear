@@ -37,7 +37,7 @@ def get_furnishing_document(identifier: str, furnishing_id: int): # noqa: PLR091
     if not authorized(identifier, jwt, ["view", ]):
         return jsonify(
             message=get_error_message(ErrorCode.NOT_AUTHORIZED, identifier=identifier)
-        ), HTTPStatus.UNAUTHORIZED
+        ), HTTPStatus.FORBIDDEN
 
     if not (business := Business.find_by_identifier(identifier)):
         return jsonify(

@@ -54,7 +54,7 @@ def get_business_account_settings(account_id: str, identifier: str | None = None
     """Return a JSON object containing the settings information for the business and account combination."""
     if identifier:
         if not authorized(identifier, jwt, action=["view"]):
-            return jsonify({"message": f"You are not authorized to view business {identifier} settings."}), HTTPStatus.UNAUTHORIZED
+            return jsonify({"message": f"You are not authorized to view business {identifier} settings."}), HTTPStatus.FORBIDDEN
         if account_membership_denied(SETTINGS_FEATURE, "settings", account_id, jwt):
             return _account_forbidden_response()
 
@@ -87,7 +87,7 @@ def get_business_account_settings(account_id: str, identifier: str | None = None
 def update_business_account_settings(account_id: str, identifier: str):
     """Update the settings information for the business and account combination."""
     if not authorized(identifier, jwt, action=["edit"]):
-        return jsonify({"message": f"You are not authorized to edit business {identifier} settings."}), HTTPStatus.UNAUTHORIZED
+        return jsonify({"message": f"You are not authorized to edit business {identifier} settings."}), HTTPStatus.FORBIDDEN
     if account_membership_denied(SETTINGS_FEATURE, "settings", account_id, jwt):
         return _account_forbidden_response()
 
@@ -106,7 +106,7 @@ def update_business_account_settings(account_id: str, identifier: str):
 def delete_business_account_settings(account_id: str, identifier: str):
     """Update the settings information for the business and account combination."""
     if not authorized(identifier, jwt, action=["edit"]):
-        return jsonify({"message": f"You are not authorized to remove business {identifier} settings."}), HTTPStatus.UNAUTHORIZED
+        return jsonify({"message": f"You are not authorized to remove business {identifier} settings."}), HTTPStatus.FORBIDDEN
     if account_membership_denied(SETTINGS_FEATURE, "settings", account_id, jwt):
         return _account_forbidden_response()
 

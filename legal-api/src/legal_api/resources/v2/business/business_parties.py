@@ -41,7 +41,7 @@ def get_parties(identifier, party_id=None):  # noqa: PLR0912
     if not authorized(identifier, jwt, action=["view"]):
         return jsonify({"message":
                         f"You are not authorized to view parties for {identifier}."}), \
-            HTTPStatus.UNAUTHORIZED
+            HTTPStatus.FORBIDDEN
 
     if party_id:
         party_roles = PartyRole.get_party_roles_by_party_id(business.id, party_id)

@@ -164,3 +164,15 @@ def test_get_business_court_order_by_id_of_another_business(app, session, client
 
     assert rv.status_code == HTTPStatus.NOT_FOUND
     assert rv.json == {'message': f'{identifier} court order not found'}
+
+
+def test_get_business_court_orders_without_access(app, session, client, jwt, requests_mock):
+    """Assert a user without access to the business gets 403 for its court orders."""
+    identifier = 'BC7654321'
+    factory_business(identifier)
+    requests_mock.get(f"{app.config.get('AUTH_SVC_URL')}/entities/{identifier}/authorizations", json={'roles': []})
+
+    rv = client.get(f'/api/v2/businesses/{identifier}/court-orders',
+                    headers=create_header(jwt, [PUBLIC_USER], identifier))
+
+    assert rv.status_code == HTTPStatus.FORBIDDEN

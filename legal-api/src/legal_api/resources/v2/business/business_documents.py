@@ -40,7 +40,7 @@ def get_business_documents(identifier: str, document_name: str | None = None): #
     if not authorized(identifier, jwt, ["view", ]):
         return jsonify(
             message=get_error_message(ErrorCode.NOT_AUTHORIZED, identifier=identifier)
-        ), HTTPStatus.UNAUTHORIZED
+        ), HTTPStatus.FORBIDDEN
 
     business = Business.find_by_identifier(identifier)
 
