@@ -950,7 +950,7 @@ paths:
       description: |-
         This is used to submit all filing types that are used to maintain or change the state of the Registration of any business entity in the Registry to which the user has access to.
 
-        Note: future effective filings prevent submission of other filings. Change of Address filings will take place at 12:01 AM Pacific time the following day. If you need to perform multiple filings, submit immediately effective filings ahead of Address Change or other future effective filings.
+        Note: future effective filings prevent submission of other filings. For businesses under the Business Corporations Act, Change of Address filings take effect at 12:01 AM Pacific time the following day. If you need to perform multiple filings, submit immediately effective filings ahead of Change of Address or other future effective filings.
       tags:
         - business
       requestBody:
