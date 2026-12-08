@@ -947,7 +947,10 @@ paths:
           description: Payment required. The invoice could not be created with the pay service; details in the body.
         '409':
           description: Conflict. A filing was completed after this draft's base transaction; reload the draft before saving.
-      description: This is used to submit all filing types that are used to maintain or change the state of the Registration of any business entity in the Registry to which the user has access to.
+      description: |-
+        This is used to submit all filing types that are used to maintain or change the state of the Registration of any business entity in the Registry to which the user has access to.
+
+        Note: future effective filings prevent submission of other filings. For businesses under the Business Corporations Act, Change of Address filings take effect at 12:01 AM Pacific time the following day. If you need to perform multiple filings, submit immediately effective filings ahead of Change of Address or other future effective filings.
       tags:
         - business
       requestBody:
