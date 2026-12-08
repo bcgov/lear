@@ -219,6 +219,134 @@ def test_create_business_for_another_account(app, session, client, jwt, requests
     assert mock_create.called is not expected_denied
 
 
+LINKING_KEY_VENDOR_ACCOUNT_ID = 28
+LINKING_KEY_FIRM_ACCOUNT_ID = 999
+
+
+@pytest.mark.parametrize('test_name, member_check_on', [
+    ('member_check_off', False),
+    ('member_check_on_vendor_member', True),
+])
+def test_create_business_linking_key_uses_firm_account(app, session, client, jwt, requests_mock, monkeypatch,
+                                                       test_name, member_check_on):
+    """Assert an Account-Linking-Key swaps the body accountId for the firm account."""
+    cache.clear()
+    filing = _one_shot_incorporation({'identifier': '{{temp_identifier}}'})
+    mock_new_feature(monkeypatch, 'authV2BusinessCreate', member_check_on)
+    products_mock = requests_mock.get(
+        f"{app.config.get('AUTH_SVC_URL')}/orgs/{LINKING_KEY_VENDOR_ACCOUNT_ID}/products?include_hidden=true",
+        json=[])
+    validate_mock = requests_mock.get(f"{app.config.get('AUTH_SVC_URL')}/linking-keys/validate",
+                                      json={'accountId': LINKING_KEY_FIRM_ACCOUNT_ID,
+                                            'vendorAccountId': LINKING_KEY_VENDOR_ACCOUNT_ID})
+
+    with patch.object(RegistrationBootstrapService, 'create_bootstrap',
+                      return_value={'error': 'stop here'}) as mock_create:
+        client.post('/api/v2/businesses?draft=true',
+                    json=filing,
+                    headers=create_header(jwt, [PUBLIC_USER], test_name, **{'Account-Linking-Key': 'key'}))
+
+    assert validate_mock.called
+    assert validate_mock.last_request.headers['Account-Linking-Key'] == 'key'
+    mock_create.assert_called_once_with(LINKING_KEY_FIRM_ACCOUNT_ID)
+    assert products_mock.called is member_check_on
+
+
+@pytest.mark.parametrize('test_name, member_check_on', [
+    ('member_check_off', False),
+    ('member_check_on', True),
+])
+def test_create_business_linking_key_saves_firm_account(app, session, client, jwt, requests_mock, monkeypatch,
+                                                        test_name, member_check_on):
+    """Assert the draft saved with an Account-Linking-Key records the firm account in its header and bootstrap."""
+    filing = _one_shot_incorporation({'identifier': '{{temp_identifier}}'})
+    mock_new_feature(monkeypatch, 'authV2BusinessCreate', member_check_on)
+    requests_mock.get(f"{app.config.get('AUTH_SVC_URL')}/linking-keys/validate",
+                      json={'accountId': LINKING_KEY_FIRM_ACCOUNT_ID,
+                            'vendorAccountId': LINKING_KEY_VENDOR_ACCOUNT_ID})
+
+    with patch.object(RegistrationBootstrapService, 'register_bootstrap', return_value=HTTPStatus.OK):
+        rv = client.post('/api/v2/businesses?draft=true',
+                         json=filing,
+                         headers=create_header(jwt, [STAFF_ROLE], test_name, **{'Account-Linking-Key': 'key'}))
+
+    assert rv.status_code == HTTPStatus.CREATED, rv.json
+    assert rv.json['filing']['header']['accountId'] == LINKING_KEY_FIRM_ACCOUNT_ID
+    temp_identifier = rv.json['filing']['business']['identifier']
+    assert RegistrationBootstrap.find_by_identifier(temp_identifier).account == LINKING_KEY_FIRM_ACCOUNT_ID
+
+
+def test_create_business_linking_key_refused(app, session, client, jwt, requests_mock, monkeypatch):
+    """Assert a linking key auth refuses creates no temp identifier or affiliation."""
+    filing = _one_shot_incorporation({'identifier': '{{temp_identifier}}'})
+    mock_new_feature(monkeypatch, 'authV2BusinessCreate', False)
+    requests_mock.get(f"{app.config.get('AUTH_SVC_URL')}/linking-keys/validate",
+                      json={'message': 'Invalid or unauthorized linking key.'}, status_code=HTTPStatus.FORBIDDEN)
+
+    with patch.object(RegistrationBootstrapService, 'create_bootstrap') as mock_create, \
+            patch.object(RegistrationBootstrapService, 'register_bootstrap') as mock_register:
+        rv = client.post('/api/v2/businesses?draft=true',
+                         json=filing,
+                         headers=create_header(jwt, [PUBLIC_USER], None, **{'Account-Linking-Key': 'key'}))
+
+    assert rv.status_code == HTTPStatus.FORBIDDEN
+    mock_create.assert_not_called()
+    mock_register.assert_not_called()
+
+
+@pytest.mark.parametrize('test_name, member_check_on', [
+    ('staff_member_check_off', False),
+    ('staff_member_check_on', True),
+])
+def test_create_business_without_linking_key_saves_body_account(app, session, client, jwt, requests_mock, monkeypatch,
+                                                                test_name, member_check_on):
+    """Assert the default flow (no Account-Linking-Key) never calls validate and saves the body accountId."""
+    filing = _one_shot_incorporation({'identifier': '{{temp_identifier}}'})
+    account_id = filing['filing']['header']['accountId']
+    mock_new_feature(monkeypatch, 'authV2BusinessCreate', member_check_on)
+    products_mock = requests_mock.get(
+        f"{app.config.get('AUTH_SVC_URL')}/orgs/{account_id}/products?include_hidden=true", json=[])
+    validate_mock = requests_mock.get(f"{app.config.get('AUTH_SVC_URL')}/linking-keys/validate", json={})
+
+    with patch.object(RegistrationBootstrapService, 'register_bootstrap', return_value=HTTPStatus.OK):
+        rv = client.post('/api/v2/businesses?draft=true',
+                         json=filing,
+                         headers=create_header(jwt, [STAFF_ROLE], test_name))
+
+    assert rv.status_code == HTTPStatus.CREATED, rv.json
+    assert validate_mock.called is False
+    assert products_mock.called is False
+    assert rv.json['filing']['header']['accountId'] == account_id
+    temp_identifier = rv.json['filing']['business']['identifier']
+    assert RegistrationBootstrap.find_by_identifier(temp_identifier).account == account_id
+
+
+@pytest.mark.parametrize('test_name, member_check_on', [
+    ('public_user_member_check_off', False),
+    ('public_user_member_check_on', True),
+])
+def test_create_business_without_linking_key_uses_body_account(app, session, client, jwt, requests_mock, monkeypatch,
+                                                               test_name, member_check_on):
+    """Assert a public user without an Account-Linking-Key creates the temp identifier for the body accountId."""
+    cache.clear()
+    filing = _one_shot_incorporation({'identifier': '{{temp_identifier}}'})
+    account_id = filing['filing']['header']['accountId']
+    mock_new_feature(monkeypatch, 'authV2BusinessCreate', member_check_on)
+    products_mock = requests_mock.get(
+        f"{app.config.get('AUTH_SVC_URL')}/orgs/{account_id}/products?include_hidden=true", json=[])
+    validate_mock = requests_mock.get(f"{app.config.get('AUTH_SVC_URL')}/linking-keys/validate", json={})
+
+    with patch.object(RegistrationBootstrapService, 'create_bootstrap',
+                      return_value={'error': 'stop here'}) as mock_create:
+        client.post('/api/v2/businesses?draft=true',
+                    json=filing,
+                    headers=create_header(jwt, [PUBLIC_USER], test_name))
+
+    assert validate_mock.called is False
+    mock_create.assert_called_once_with(account_id)
+    assert products_mock.called is member_check_on
+
+
 def test_create_one_shot_payment_failure_keeps_bootstrap(app, session, client, jwt, requests_mock):
     """Assert a one-shot filing saved before a payment failure keeps its temp identifier and affiliation."""
     filing = _one_shot_incorporation({'identifier': '{{temp_identifier}}'})
@@ -246,6 +374,7 @@ def test_create_one_shot_incorporation(app, session, client, jwt, requests_mock)
     requests_mock.post(app.config.get('PAYMENT_SVC_URL'),
                        json={'id': 21322, 'statusCode': 'CREATED', 'isPaymentActionRequired': False},
                        status_code=HTTPStatus.CREATED)
+    validate_mock = requests_mock.get(f"{app.config.get('AUTH_SVC_URL')}/linking-keys/validate", json={})
 
     with patch.object(RegistrationBootstrapService, 'register_bootstrap', return_value=HTTPStatus.OK), \
             patch.object(RegistrationBootstrapService, 'deregister_bootstrap',
@@ -255,6 +384,7 @@ def test_create_one_shot_incorporation(app, session, client, jwt, requests_mock)
                          headers=create_header(jwt, [STAFF_ROLE], None))
 
     assert rv.status_code == HTTPStatus.CREATED, rv.json
+    assert validate_mock.called is False
     mock_deregister.assert_not_called()
     assert not rv.json.get('errors')
     temp_identifier = rv.json['filing']['business']['identifier']

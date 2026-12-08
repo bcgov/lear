@@ -46,6 +46,7 @@ from legal_api.services.authz import (
     get_allowable_actions,
     get_allowed,
     get_could_files,
+    get_linked_account_id,
     has_any_roles,
     is_account_member,
     is_new_feature_enabled,
@@ -207,6 +208,16 @@ def post_businesses():
         log_unauthorized_request("business create", filing_account_id)
         return {"message": babel("You are not authorized to create a business for this account.")}, \
             HTTPStatus.FORBIDDEN
+
+    # A vendor filing for a firm sends its own account in the body; the temp identifier must belong to the firm.
+    # Use the account which the linking key is bound to for creation and affiliation.
+    if request.headers.get("Account-Linking-Key"):
+        linked_account_id = get_linked_account_id(jwt.get_token_auth_header())
+        if not linked_account_id:
+            log_unauthorized_request("business create (linking key)", filing_account_id)
+            return {"message": babel("Invalid or unauthorized linking key.")}, HTTPStatus.FORBIDDEN
+        filing_account_id = linked_account_id
+        json_input["filing"]["header"]["accountId"] = linked_account_id
 
     bootstrap = RegistrationBootstrapService.create_bootstrap(filing_account_id)
     if not isinstance(bootstrap, RegistrationBootstrap):
