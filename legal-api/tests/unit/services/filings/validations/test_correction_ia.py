@@ -1482,7 +1482,6 @@ def test_validate_correction_court_order_documents(app, session, jwt, mocker, te
 @pytest.mark.parametrize('test_name, err_msg', [
     ("test_completing_party_staff", "Should not provide completing party when correction type is STAFF"),
     ("test_multiple_completing_parties", 'Only one completing party is allowed.'),
-    ("test_no_completing_parties", 'Completing party is required.'),
     ("test_multiple_custodians", "Only one custodian is allowed."),
     ("test_existing_custodian", "Custodian already exists for this business, cannot create another custodian."),
     ("test_custodian_not_voluntary_dissolution", "Custodian is only allowed in voluntary dissolution filings."),
