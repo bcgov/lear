@@ -56,7 +56,6 @@ from business_model.models.colin_event_id import ColinEventId
 from flask_jwt_oidc import JwtManager
 from legal_api.constants import BOB_DATE
 from legal_api.core import Filing as CoreFiling
-from legal_api.core.constants import REDACTED_STAFF_SUBMITTER
 from legal_api.exceptions import BusinessException
 from legal_api.resources.v2.business.bp import bp
 from legal_api.services import (
@@ -436,26 +435,15 @@ class ListFilingResource:  # pylint: disable=too-many-public-methods
             return legal_api.reports.get_pdf(rv.storage, report_type)
 
         filing_json = rv.json
-        submitter_displayname = REDACTED_STAFF_SUBMITTER
-        if (submitter := rv.storage.filing_submitter) and submitter.username and \
-                not rv.redact_submitter(rv.storage.submitter_roles, jwt):
-            submitter_displayname = submitter.display_name or submitter.username
-
-        filing_json["filing"]["header"]["submitter"] = submitter_displayname
+        filing_json["filing"]["header"]["submitter"] = CoreFiling._get_submitter_displayname(rv.storage, jwt)
         if rv.status == Filing.Status.PENDING.value:
             ListFilingResource.get_payment_update(filing_json)
         if (rv.status == Filing.Status.WITHDRAWN.value or rv.storage.withdrawal_pending) and identifier.startswith("T"):
             now_filing = ListFilingResource.get_notice_of_withdrawal(filing_json["filing"]["header"]["filingId"])
             filing_json["filing"]["noticeOfWithdrawal"] = now_filing.json
 
-            submitter = now_filing.filing_submitter
-            if submitter and submitter.username and jwt:
-                if rv.redact_submitter(now_filing.submitter_roles, jwt):
-                    submitter_displayname = REDACTED_STAFF_SUBMITTER
-                else:
-                    submitter_displayname = submitter.display_name or submitter.username
-
-                filing_json["filing"]["noticeOfWithdrawal"]["filing"]["header"]["submitter"] = submitter_displayname
+            filing_json["filing"]["noticeOfWithdrawal"]["filing"]["header"]["submitter"] = \
+                CoreFiling._get_submitter_displayname(now_filing, jwt)
 
         elif (rv.status in [Filing.Status.CHANGE_REQUESTED.value,
                             Filing.Status.APPROVED.value,

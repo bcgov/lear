@@ -331,14 +331,8 @@ class Filing:  # pylint: disable=too-many-public-methods
     def get_most_recent_filing_json(business_id: str, filing_type: str | None = None, jwt: JwtManager = None):
         """Return the most recent filing json."""
         if storage := FilingStorage.get_most_recent_filing(business_id, filing_type):
-            submitter_displayname = REDACTED_STAFF_SUBMITTER
-            if (submitter := storage.filing_submitter) \
-                and submitter.username and jwt \
-                    and not Filing.redact_submitter(storage.submitter_roles, jwt):
-                submitter_displayname = submitter.username
-
             filing_json = storage.json
-            filing_json["filing"]["header"]["submitter"] = submitter_displayname
+            filing_json["filing"]["header"]["submitter"] = Filing._get_submitter_displayname(storage, jwt)
             return filing_json
         return None
 
@@ -374,21 +368,42 @@ class Filing:  # pylint: disable=too-many-public-methods
         return False
 
     @staticmethod
+    def _submitter_role_from_login_source(login_source: str | None) -> str | None:
+        """Return the role associated with a recognized login source."""
+        source = (login_source or "").strip().upper()
+        return {
+            "IDIR": UserRoles.staff.value,
+            "BCSC": UserRoles.public_user.value,
+            "BCEID": UserRoles.public_user.value,
+        }.get(source)
+
+    @staticmethod
+    def _should_redact_submitter_name(filing_roles: str | None, stored_role: str,
+                                      submitter_role: str | None, jwt: JwtManager) -> bool:
+        """Check whether the submitter's name should be hidden."""
+        if not stored_role:
+            return submitter_role in {UserRoles.staff.value, UserRoles.system.value} \
+                and not has_any_roles(jwt, [UserRoles.staff])
+        return bool(Filing.redact_submitter(filing_roles, jwt))
+
+    @staticmethod
     def _get_submitter_displayname(filing: FilingStorage, jwt: JwtManager = None) -> str:
         """Get the submitter display name, applying redaction and formatting rules."""
-        submitter_displayname = REDACTED_STAFF_SUBMITTER
+        submitter = filing.filing_submitter
+        if not submitter or not submitter.username or not jwt:
+            return REDACTED_STAFF_SUBMITTER
 
-        if (submitter := filing.filing_submitter) \
-                and submitter.username and jwt \
-                and not Filing.redact_submitter(filing.submitter_roles, jwt):
-            submitter_displayname = submitter.display_name or submitter.username
+        stored_role = (filing.submitter_roles or "").strip()
+        submitter_role = stored_role or Filing._submitter_role_from_login_source(submitter.login_source)
+        if Filing._should_redact_submitter_name(filing.submitter_roles, stored_role, submitter_role, jwt):
+            return REDACTED_STAFF_SUBMITTER
 
-            if filing.submitter_roles == UserRoles.public_user:
-                firstname = (submitter.firstname or "").strip()
-                lastname = (submitter.lastname or "").strip()
-
-                if firstname and lastname:
-                    submitter_displayname = f"{firstname[0].upper()}. {lastname}"
+        submitter_displayname = submitter.display_name or submitter.username
+        if submitter_role == UserRoles.public_user:
+            firstname = (submitter.firstname or "").strip()
+            lastname = (submitter.lastname or "").strip()
+            if firstname and lastname:
+                submitter_displayname = f"{firstname[0].upper()}. {lastname}"
 
         return submitter_displayname
 

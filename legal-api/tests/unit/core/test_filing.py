@@ -21,7 +21,7 @@ from registry_schemas.example_data import ANNUAL_REPORT
 
 from business_common.utils import datetime
 from legal_api.core import Filing
-from tests.unit.models import factory_business, factory_completed_filing
+from tests.unit.models import factory_business, factory_completed_filing, factory_user
 
 
 def test_filing_raw():
@@ -39,6 +39,22 @@ def test_filing_type(session):
 
     filings = Filing.get_filings_by_status(business.id, [Filing.Status.DRAFT.value, Filing.Status.COMPLETED.value])
     assert filings[0].filing_type == 'annualReport'
+
+
+def test_get_most_recent_filing_json_formats_client_with_missing_role(session, jwt):
+    """Use a recognized client login source to format a missing-role submitter."""
+    business = factory_business('CP7654321')
+    filing = factory_completed_filing(business, ANNUAL_REPORT)
+    submitter = factory_user('bcsc/test-user', 'Susan', 'Smith')
+    submitter.login_source = 'BCSC'
+    submitter.save()
+    filing.submitter_id = submitter.id
+    filing.submitter_roles = None
+    filing.save()
+
+    filing_json = Filing.get_most_recent_filing_json(business.id, jwt=jwt)
+
+    assert filing_json['filing']['header']['submitter'] == 'S. Smith'
 
 
 def test_filing_json_draft(session):

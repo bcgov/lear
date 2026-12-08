@@ -370,7 +370,9 @@ def test_get_withdrawn_temp_business_filing(app, session, client, requests_mock,
     now_filing = factory_filing(None, now_json_data)
     now_filing.withdrawn_filing_id = withdrawn_filing_id
     now_filing.submitter_id = user.id
-    now_filing.submitter_roles = UserRoles.staff
+    user.login_source = 'IDIR'
+    user.save()
+    now_filing.submitter_roles = None
     now_filing.save()
     new_business_filing.withdrawal_pending = True
     new_business_filing.save()
@@ -1848,19 +1850,25 @@ def test_coa_future_effective(session, client, jwt):
 
 
 @pytest.mark.parametrize(
-    'test_name, submitter_role, jwt_role, username, expected',
+    'test_name, submitter_role, jwt_role, username, firstname, lastname, login_source, expected',
     [
-        ('staff-staff', UserRoles.staff, UserRoles.staff, 'idir/staff-user', 'staff-user'),
-        ('system-staff', UserRoles.system, UserRoles.staff, 'system', 'system'),
-        ('unknown-staff', None, UserRoles.staff, 'some-user', 'some-user'),
-        ('system-public', UserRoles.system, UserRoles.public_user, 'system', 'Registry Staff'),
-        ('staff-public', UserRoles.staff, UserRoles.public_user, 'idir/staff-user', 'Registry Staff'),
-        ('public-staff', UserRoles.public_user, UserRoles.staff, 'bcsc/public_user', 'bcsc/public_user'),
-        ('public-public', UserRoles.public_user, UserRoles.public_user, 'bcsc/public_user', 'bcsc/public_user'),
-        ('unknown-public', None, UserRoles.public_user, 'some-user', 'some-user'),
+        ('staff-staff', UserRoles.staff, UserRoles.staff, 'idir/staff-user', None, None, 'IDIR', 'staff-user'),
+        ('system-staff', UserRoles.system, UserRoles.staff, 'system', None, None, None, 'system'),
+        ('unknown-staff', None, UserRoles.staff, 'some-user', None, None, None, 'some-user'),
+        ('system-public', UserRoles.system, UserRoles.public_user, 'system', None, None, None, 'Registry Staff'),
+        ('staff-public', UserRoles.staff, UserRoles.public_user, 'idir/staff-user', None, None, 'BCSC', 'Registry Staff'),
+        ('public-staff', UserRoles.public_user, UserRoles.staff, 'bcsc/public_user', None, None, None, 'bcsc/public_user'),
+        ('public-public', UserRoles.public_user, UserRoles.public_user, 'bcsc/public_user', None, None, None, 'bcsc/public_user'),
+        ('unknown-public', None, UserRoles.public_user, 'some-user', None, None, None, 'some-user'),
+        ('missing-role-bcsc', None, UserRoles.public_user, 'bcsc/public_user', 'Susan', 'Smith', 'BCSC', 'S. Smith'),
+        ('missing-role-idir-public', None, UserRoles.public_user, 'idir/staff-user', 'Susan', 'Smith', 'IDIR',
+         'Registry Staff'),
+        ('missing-role-idir-staff', None, UserRoles.staff, 'idir/staff-user', 'Susan', 'Smith', 'IDIR',
+         'Susan Smith'),
     ]
 )
-def test_filing_redaction(app, session, client, requests_mock, jwt, test_name, submitter_role, jwt_role, username, expected):
+def test_filing_redaction(app, session, client, requests_mock, jwt, test_name, submitter_role, jwt_role, username,
+                          firstname, lastname, login_source, expected):
     """Assert that the core filing is saved to the backing store."""
     from legal_api.core.filing import Filing as CoreFiling
     try:
@@ -1875,7 +1883,9 @@ def test_filing_redaction(app, session, client, requests_mock, jwt, test_name, s
                 'specialResolution': {
                     'resolution': 'Year challenge is hitting oppo for the win.'
                 }}}
-        user = factory_user(username)
+        user = factory_user(username, firstname, lastname)
+        user.login_source = login_source
+        user.save()
         business = factory_business(identifier, (datetime.now(UTC) - datedelta.YEAR), None, Business.LegalTypes.BCOMP.value)
         filing.json = filing_submission
         filing.save()

@@ -521,23 +521,84 @@ def test_ledger_display_corrected_annual_report(app, session, client, jwt, monke
 
 
 @pytest.mark.parametrize(
-    'test_name, submitter_role, jwt_role, username, firstname, lastname, expected',
+    'test_name, submitter_role, jwt_role, username, firstname, lastname, login_source, expected',
     [
-        ('staff-staff', UserRoles.staff, UserRoles.staff, 'idir/staff-user', 'firstname', 'lastname', 'firstname lastname'),
-        ('system-staff', UserRoles.system, UserRoles.staff, 'system', 'firstname', 'lastname', 'firstname lastname'),
-        ('unknown-staff', None, UserRoles.staff, 'some-user', 'firstname', 'lastname', 'firstname lastname'),
-        ('system-public', UserRoles.system, UserRoles.public_user, 'system', 'firstname', 'lastname', 'Registry Staff'),
-        ('staff-public', UserRoles.staff, UserRoles.public_user, 'idir/staff-user', 'firstname', 'lastname', 'Registry Staff'),
-        ('public-staff', UserRoles.public_user, UserRoles.staff, 'bcsc/public_user', 'Susan', 'Smith', 'S. Smith'),
-        ('public-public', UserRoles.public_user, UserRoles.public_user, 'bcsc/public_user', 'Susan', 'Smith', 'S. Smith'),
-        ('public-public-multiple-first-names', UserRoles.public_user, UserRoles.public_user, 'bcsc/public_user', 'Susan Jane', 'Smith', 'S. Smith'),
-        ('public-public-missing-first-name', UserRoles.public_user, UserRoles.public_user, 'bcsc/public_user', '', 'Smith', 'Smith'),
-        ('public-public-missing-last-name', UserRoles.public_user, UserRoles.public_user, 'bcsc/public_user', 'Susan', '', 'Susan'),
-        ('unknown-public', None, UserRoles.public_user, 'some-user', 'some-user', 'Smith', 'some-user Smith'),
-        ('unknown-public-missing-names', None, UserRoles.public_user, 'some-user', '', '', 'some-user'),
+        (
+            'staff-staff', UserRoles.staff, UserRoles.staff, 'idir/staff-user', 'firstname', 'lastname',
+            'IDIR', 'firstname lastname'
+        ),
+        (
+            'system-staff', UserRoles.system, UserRoles.staff, 'system', 'firstname', 'lastname',
+            None, 'firstname lastname'
+        ),
+        (
+            'unknown-staff', None, UserRoles.staff, 'some-user', 'firstname', 'lastname',
+            None, 'firstname lastname'
+        ),
+        (
+            'system-public', UserRoles.system, UserRoles.public_user, 'system', 'firstname', 'lastname',
+            None, 'Registry Staff'
+        ),
+        (
+            'staff-public', UserRoles.staff, UserRoles.public_user, 'idir/staff-user', 'firstname', 'lastname',
+            'BCSC', 'Registry Staff'
+        ),
+        (
+            'public-staff', UserRoles.public_user, UserRoles.staff, 'bcsc/public_user', 'Susan', 'Smith',
+            'IDIR', 'S. Smith'
+        ),
+        (
+            'public-public', UserRoles.public_user, UserRoles.public_user, 'bcsc/public_user', 'Susan', 'Smith',
+            None, 'S. Smith'
+        ),
+        (
+            'public-public-multiple-first-names', UserRoles.public_user, UserRoles.public_user, 'bcsc/public_user',
+            'Susan Jane', 'Smith', None, 'S. Smith'
+        ),
+        (
+            'public-public-missing-first-name', UserRoles.public_user, UserRoles.public_user, 'bcsc/public_user',
+            '', 'Smith', None, 'Smith'
+        ),
+        (
+            'public-public-missing-last-name', UserRoles.public_user, UserRoles.public_user, 'bcsc/public_user',
+            'Susan', '', None, 'Susan'
+        ),
+        (
+            'unknown-public', None, UserRoles.public_user, 'some-user', 'some-user', 'Smith',
+            None, 'some-user Smith'
+        ),
+        (
+            'unknown-public-missing-names', None, UserRoles.public_user, 'some-user', '', '',
+            None, 'some-user'
+        ),
+        (
+            'missing-role-bcsc', None, UserRoles.public_user, 'bcsc/public_user', 'Susan', 'Smith',
+            'BCSC', 'S. Smith'
+        ),
+        (
+            'blank-role-bcsc', '', UserRoles.public_user, 'bcsc/public_user', 'Susan', 'Smith',
+            'BCSC', 'S. Smith'
+        ),
+        (
+            'missing-role-bceid', None, UserRoles.public_user, 'bceid/public_user', 'Susan', 'Smith',
+            'BCEID', 'S. Smith'
+        ),
+        (
+            'missing-role-idir-public-viewer', None, UserRoles.public_user, 'idir/staff-user', 'Susan', 'Smith',
+            'IDIR', 'Registry Staff'
+        ),
+        (
+            'missing-role-idir-staff-viewer', None, UserRoles.staff, 'idir/staff-user', 'Susan', 'Smith',
+            'IDIR', 'Susan Smith'
+        ),
+        (
+            'missing-role-system-source-unclassified', None, UserRoles.public_user, 'system', 'Susan', 'Smith',
+            'SYSTEM', 'Susan Smith'
+        )
     ]
 )
-def test_ledger_redaction(app, session, client, jwt, test_name, submitter_role, jwt_role, username, firstname, lastname, expected,
+def test_ledger_redaction(app, session, client, jwt, test_name, submitter_role, jwt_role, username, firstname, lastname,
+                          login_source, expected,
                           monkeypatch, mock_drs_service, mocker):
     """Assert that the core filing is saved to the backing store."""
     from legal_api.core.filing import Filing as CoreFiling
@@ -563,6 +624,8 @@ def test_ledger_redaction(app, session, client, jwt, test_name, submitter_role, 
                     'resolution': 'Year challenge is hitting oppo for the win.'
                 }}}
         user = factory_user(username, firstname, lastname)
+        user.login_source = login_source
+        user.save()
         new_filing = factory_completed_filing(business, filing_submission, filing_date=filing_date)
         new_filing.submitter_id = user.id
         new_filing.submitter_roles = submitter_role
