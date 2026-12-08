@@ -20,8 +20,10 @@ import datedelta
 import pytest
 
 from business_model.models import Business
+from legal_api.services.authz import STAFF_ROLE
 from legal_api.services.filings import validate
 from tests.unit.services.filings.validations import lists_are_equal
+from tests.unit.services.utils import jwt_request_context
 from registry_schemas.example_data import CHANGE_OF_OFFICERS, FILING_HEADER
 
 
@@ -81,7 +83,7 @@ from registry_schemas.example_data import CHANGE_OF_OFFICERS, FILING_HEADER
             ]
         )
     ])
-def test_validate_coo(session, test_name, address_type, country, expected_code, expected_msg):  # pylint: disable=too-many-arguments
+def test_validate_coo(app, session, jwt, test_name, address_type, country, expected_code, expected_msg):  # pylint: disable=too-many-arguments
     """Assert that a COO can be validated."""
     # setup
     now = date.today()
@@ -112,8 +114,9 @@ def test_validate_coo(session, test_name, address_type, country, expected_code, 
         'relationships': [relationship]
     }
 
-    # perform test
-    err = validate(business, f)
+    # perform test as staff, the example header carries staff payment details
+    with jwt_request_context(app, jwt, [STAFF_ROLE]):
+        err = validate(business, f)
     if err:
         print(test_name, err.msg)
 
