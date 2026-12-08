@@ -30,6 +30,8 @@ from registry_schemas.example_data import CHANGE_OF_DIRECTORS, FILING_HEADER
 from tests.unit.services.filings.validations import lists_are_equal
 from tests.unit.services.filings.validations.change_of_director import add_director, setup_business
 
+pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
+
 NOW = datetime(2025, 1, 1, 12, 0, tzinfo=timezone.utc)
 FOUNDING_DATE = NOW - datedelta.YEAR
 LAST_COD_DATE_SAME_AS_FOUNDING = FOUNDING_DATE

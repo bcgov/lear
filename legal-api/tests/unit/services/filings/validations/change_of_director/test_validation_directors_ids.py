@@ -31,6 +31,8 @@ from tests.unit.services.filings.validations.change_of_director import (
     setup_business,
 )
 
+pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
+
 FOUNDING_DATE = datetime.utcnow() - datedelta.datedelta(years=10)
 APPOINTMENT_DATE = (datetime.utcnow() - datedelta.datedelta(years=5)).date().isoformat()
 

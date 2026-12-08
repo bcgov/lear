@@ -581,12 +581,11 @@ def validate_court_order(
     if is_file_or_details_required or is_file_and_details_required:
         msg.extend(_validate_court_order_documents(court_order_path, court_order, is_file_and_details_required))
 
-    if flags.is_on("enabled-deeper-permission-action"):
-        required_permission = ListActionsPermissionsAllowed.COURT_ORDER_POA.value
-        message = "Permission Denied - You do not have permissions add court order details in this filing."
-        permission_error = PermissionService.check_user_permission(required_permission, message=message)
-        if permission_error:
-            msg.append({"error": permission_error.msg[0].get("message", message), "path": court_order_path})
+    required_permission = ListActionsPermissionsAllowed.COURT_ORDER_POA.value
+    message = "Permission Denied - You do not have permissions add court order details in this filing."
+    permission_error = PermissionService.check_user_permission(required_permission, message=message)
+    if permission_error:
+        msg.append({"error": permission_error.msg[0].get("message", message), "path": court_order_path})
 
     return msg
 
@@ -648,9 +647,6 @@ def _validate_court_order_documents_list(files_path, files, existing_file_keys):
 def check_good_standing_permission(business: Business) -> Error | None:
     """Check if user has permission to file for a business not in good standing."""
     if business.good_standing:
-        return None
-    
-    if not flags.is_on("enabled-deeper-permission-action"):
         return None
     
     required_permission = ListActionsPermissionsAllowed.OVERRIDE_NIGS.value

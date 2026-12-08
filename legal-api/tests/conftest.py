@@ -35,8 +35,53 @@ from business_common.utils import datetime as common_datetime
 from business_model.models import db as _db
 from legal_api import create_app, jwt as _jwt
 from legal_api.config import TestConfig
+from legal_api.services.permissions import (
+    ListActionsPermissionsAllowed,
+    ListFilingsPermissionsAllowed,
+    PermissionService,
+)
 
 postgres = PostgresContainer("postgres:18-alpine")
+
+
+@pytest.fixture
+def authorized_filing_validation_user(mocker):
+    """Provide an authorized user for filing validation tests."""
+    validation_permissions = [
+        ListActionsPermissionsAllowed.AML_OVERRIDES.value,
+        ListActionsPermissionsAllowed.AR_REMINDER_OPT_OUT.value,
+        ListActionsPermissionsAllowed.COURT_ORDER_POA.value,
+        ListActionsPermissionsAllowed.FIRM_EDITABLE_DBA.value,
+        ListActionsPermissionsAllowed.FIRM_NO_MIN_START_DATE.value,
+        ListActionsPermissionsAllowed.FIRM_REPLACE_PERSON.value,
+        ListActionsPermissionsAllowed.OVERRIDE_NIGS.value,
+        ListActionsPermissionsAllowed.STAFF_PAYMENT.value,
+        ListFilingsPermissionsAllowed.DISSOLUTION_ADMIN_FILING.value,
+        ListFilingsPermissionsAllowed.DISSOLUTION_DELAY_FILING.value,
+        ListFilingsPermissionsAllowed.DISSOLUTION_FIRM_FILING.value,
+        ListFilingsPermissionsAllowed.DISSOLUTION_INVOLUNTARY_FILING.value,
+        ListFilingsPermissionsAllowed.DISSOLUTION_VOLUNTARY_FILING.value,
+    ]
+    mocker.patch.object(
+        PermissionService,
+        "get_authorized_permissions_for_user",
+        return_value=validation_permissions,
+    )
+    return validation_permissions
+
+
+@pytest.fixture
+def authorized_business_filing_user(mocker, authorized_filing_validation_user):
+    """Provide a user authorized to submit business filings."""
+    permissions = authorized_filing_validation_user + [
+        permission.value for permission in ListFilingsPermissionsAllowed
+    ]
+    mocker.patch.object(
+        PermissionService,
+        "get_authorized_permissions_for_user",
+        return_value=permissions,
+    )
+    return permissions
 
 
 # Models default many timestamp columns to ``func.now()`` which Postgres

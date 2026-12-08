@@ -13,12 +13,15 @@
 # limitations under the License.
 """Test Put back off validations."""
 import copy
+import pytest
 
 from registry_schemas.example_data import PUT_BACK_OFF, FILING_HEADER
 
 from legal_api.services.filings.validations.put_back_off import validate
 
 from tests.unit.models import factory_business
+
+pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
 
 
 def test_put_back_off(session, monkeypatch):

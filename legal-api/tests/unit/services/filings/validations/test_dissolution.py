@@ -34,6 +34,8 @@ from legal_api.services.filings.validations.dissolution import validate
 from tests.unit.services.filings.test_utils import _upload_file, mock_drs_get_document
 from tests.unit.services.filings.validations import create_party, create_party_address, lists_are_equal
 
+pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
+
 
 @pytest.mark.parametrize(
     'test_status, legal_type, dissolution_type, identifier, expected_code, expected_msg',
@@ -661,14 +663,14 @@ def test_dissolution_effective_date(session, test_name,
 
 
 @pytest.mark.parametrize(
-    'test_name, good_standing, has_permission, flag_enabled, expected_code, expected_msg',
+    'test_name, good_standing, has_permission, expected_code, expected_msg',
     [
-        ('SUCCESS_GOOD_STANDING_WITH_FLAG', True, False, True, None, None),
-        ('SUCCESS_NOT_GOOD_STANDING_WITH_PERMISSION', False, True, True, None, None),
-        ('FAIL_NOT_GOOD_STANDING_NO_PERMISSION_WITH_FLAG', False, False, True,
+        ('SUCCESS_GOOD_STANDING', True, False, None, None),
+        ('SUCCESS_NOT_GOOD_STANDING_WITH_PERMISSION', False, True, None, None),
+        ('FAIL_NOT_GOOD_STANDING_NO_PERMISSION', False, False,
          HTTPStatus.FORBIDDEN, 'Permission Denied - You do not have permissions send not in good standing business in this filing.')
          ])
-def test_dissolution_good_standing_permission(session, test_name, good_standing, has_permission, flag_enabled, expected_code, expected_msg):
+def test_dissolution_good_standing_permission(session, test_name, good_standing, has_permission, expected_code, expected_msg):
     """Test good standing validation in voluntary dissolution."""
     business = Business(identifier='BC1234567', legal_type='BC')
     filing = copy.deepcopy(FILING_HEADER)
@@ -685,12 +687,10 @@ def test_dissolution_good_standing_permission(session, test_name, good_standing,
     )
 
     with (
-        patch.object(flags, 'is_on', return_value=flag_enabled),
         patch.object(Business, 'good_standing', new_callable=lambda: good_standing),
         patch.object(PermissionService, 'check_user_permission', return_value=permission_error),
         patch.object(dissolution, 'validate_dissolution_parties_roles', return_value=None),
         patch.object(dissolution, 'validate_affidavit', return_value=[]),
-        patch.object(dissolution, 'check_good_standing_permission', return_value=permission_error if not good_standing  and not has_permission and flag_enabled else None),
         patch.object(dissolution, 'validate_permission_and_completing_party', return_value=None),
         patch.object(dissolution, '_check_dissolution_permission', return_value=None),
     ):

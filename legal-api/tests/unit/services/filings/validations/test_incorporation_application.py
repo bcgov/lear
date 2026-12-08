@@ -38,6 +38,8 @@ from legal_api.services import NameXService, flags
 from legal_api.services.filings.validations.incorporation_application import validate_coop_parties_mailing_address, validate_parties_names
 from tests.unit import MockResponse
 
+pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
+
 
 # setup
 identifier = 'NR 1234567'
@@ -1918,44 +1920,38 @@ def _build_incorporation_filing_json():
 
 
 @pytest.mark.parametrize(
-    'test_name, flag_enabled, permission_error, expected_code, expected_msg',
+    'test_name, permission_error, expected_code, expected_msg',
     [
-        ('SUCCESS_FLAG_ON', True, None, None, None),
-        ('SUCCESS_FLAG_OFF', False, None, None, None),
-        ('FAIL_PERMISSION_ERROR', True, Error(HTTPStatus.FORBIDDEN, [{'error': 'Permission denied.'}]),
+        ('SUCCESS', None, None, None),
+        ('FAIL_PERMISSION_ERROR', Error(HTTPStatus.FORBIDDEN, [{'error': 'Permission denied.'}]),
             HTTPStatus.FORBIDDEN, 'Permission denied.'),
     ]
 )
-def test_incorporation_permission_and_completing_party_flag(mocker, app, session, test_name, flag_enabled,
-                                                            permission_error, expected_code, expected_msg):
-    """Test validate_permission_and_completing_party is called when enabled-deeper-permission-action flag is enabled."""
+def test_incorporation_permission_and_completing_party(mocker, app, session, test_name,
+                                                       permission_error, expected_code, expected_msg):
+    """Test validate_permission_and_completing_party is always called."""
     account_id = '123456'
     filing_json = _build_incorporation_filing_json()
 
     _setup_incorporation_permission_mocks(mocker, filing_json, Business.LegalTypes.COOP.value)
 
-    mocker.patch.object(flags, 'is_on', return_value=flag_enabled)
     mock_validate_permission = mocker.patch.object(incorporation_application,
         'validate_permission_and_completing_party', return_value=permission_error)
     
     with app.test_request_context(headers={'account-id': account_id}):
         err = validate(None, filing_json, account_id)
 
-    if flag_enabled:
-        mock_validate_permission.assert_called_once()
-        call_args = mock_validate_permission.call_args
-        assert call_args[0][0] is None 
-        assert call_args[0][1] == filing_json 
-        assert call_args[0][2] == incorporation_application_name
-        check_options = call_args[0][4] 
+    mock_validate_permission.assert_called_once()
+    call_args = mock_validate_permission.call_args
+    assert call_args[0][0] is None
+    assert call_args[0][1] == filing_json
+    assert call_args[0][2] == incorporation_application_name
+    check_options = call_args[0][4]
 
-        assert check_options.get('check_name') is False
-        assert check_options.get('check_email') is True
-        assert check_options.get('check_address') is False
-        assert check_options.get('check_document_email') is True
-    else:
-        # When flag is off
-        mock_validate_permission.assert_not_called()
+    assert check_options.get('check_name') is False
+    assert check_options.get('check_email') is True
+    assert check_options.get('check_address') is False
+    assert check_options.get('check_document_email') is True
     if expected_code:
         assert err is not None
         assert err.code == expected_code

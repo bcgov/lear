@@ -24,6 +24,8 @@ from tests.unit.services.filings.validations import lists_are_equal
 from tests.unit.models import factory_business
 from registry_schemas.example_data import CHANGE_OF_LIQUIDATORS, FILING_HEADER
 
+pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
+
 
 @pytest.mark.parametrize(
     'test_name, roles, expected_code, expected_msg',

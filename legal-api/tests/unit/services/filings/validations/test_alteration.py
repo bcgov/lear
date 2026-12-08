@@ -779,7 +779,6 @@ def test_alteration_good_standing(session, good_standing, has_permission, should
         return mock_check_user_permission(required_permission, message)
     
     with (
-        patch.object(flags, 'is_on', return_value=True),
         patch.object(Business, 'good_standing', new_callable =lambda: good_standing),
         patch.object(PermissionService, 'check_user_permission', mock_check_user_permission),
         patch.object(PermissionService, 'check_user_permission', side_effect=court_order_permission_check)

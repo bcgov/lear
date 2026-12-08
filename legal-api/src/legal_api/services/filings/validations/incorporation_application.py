@@ -20,7 +20,6 @@ from flask_babel import _ as babel
 
 from business_model.models import Business, PartyRole
 from legal_api.errors import Error
-from legal_api.services import flags
 from legal_api.services.filings.validations.common_validations import (
     validate_court_order,
     validate_effective_date,
@@ -315,9 +314,6 @@ def _validate_incorporation_permission(
     msg: list
 ):
     """Validate the permission and completing party of the incorporation filing."""
-    if not flags.is_on("enabled-deeper-permission-action"):
-        return None
-    
     if legal_type in Business.CORPS:
         return None
 

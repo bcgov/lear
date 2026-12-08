@@ -21,6 +21,8 @@ from legal_api.services.filings.validations.court_order import validate_court_or
 
 from tests.unit.models import factory_business
 
+pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
+
 
 @pytest.mark.parametrize('invalid_court_order', [
     {

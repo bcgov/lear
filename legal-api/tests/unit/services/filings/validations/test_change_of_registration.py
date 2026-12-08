@@ -31,6 +31,8 @@ from tests.unit.services.filings.validations import create_party, create_party_a
 from tests.unit.services.utils import jwt_request_context
 from tests.unit.models import factory_business
 
+pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
+
 
 now = datetime.now().strftime('%Y-%m-%d')
 
@@ -402,10 +404,15 @@ def test_change_of_registration_dba_proprietor_permission(mock_flags, app, sessi
     user.save()
     extra_claims = {'firstname': 'Joe P', 'lastname': 'Swanson'}
 
+    permission_error = Error(
+        HTTPStatus.FORBIDDEN,
+        [{'message': 'Permission Denied - You do not have permissions edit DBA in this filing.'}]
+    ) if expect_forbidden else None
     with patch.object(NameXService, 'query_nr_number', return_value=MockResponse(nr_res)):
         with patch.object(NaicsService, 'find_by_code', return_value=naics_response):
-            with jwt_request_context(app, jwt, roles, login_source=login_source, extra_claims=extra_claims):
-                err = validate(business, filing)
+            with patch.object(PermissionService, 'check_user_permission', return_value=permission_error):
+                with jwt_request_context(app, jwt, roles, login_source=login_source, extra_claims=extra_claims):
+                    err = validate(business, filing)
 
     if expect_forbidden:
         assert err

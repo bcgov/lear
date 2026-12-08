@@ -635,7 +635,9 @@ def test_post_authorized_draft_ar(session, client, jwt):
     assert rv.status_code == HTTPStatus.CREATED
 
 
-def test_post_not_authorized_draft_ar(app, session, client, jwt, requests_mock):
+def test_post_not_authorized_draft_ar(
+    app, session, client, jwt, requests_mock, authorized_business_filing_user
+):
     """Assert that a unpaid filing can be posted."""
     identifier = 'CP7654321'
     factory_business(identifier)
@@ -649,7 +651,9 @@ def test_post_not_authorized_draft_ar(app, session, client, jwt, requests_mock):
     assert rv.status_code == HTTPStatus.UNAUTHORIZED
 
 
-def test_post_not_allowed_historical(app, session, client, jwt, requests_mock):
+def test_post_not_allowed_historical(
+    app, session, client, jwt, requests_mock, authorized_business_filing_user
+):
     """Assert that a filing is not allowed for historical business."""
     identifier = 'CP7654321'
     factory_business(identifier, state=Business.State.HISTORICAL)
@@ -1987,7 +1991,8 @@ def test_create_invoice_forwards_account_linking_key(session, requests_mock, cli
     ('sbc_finance_staff', SBC_FINANCE_STAFF_ROLE, True, '12345', None, None),
 ])
 def test_create_invoice_forwards_account_id(session, requests_mock, client, jwt, monkeypatch,
-                                            test_name, role, feature_on, account_id, linking_key, expected_account):
+                                            test_name, role, feature_on, account_id, linking_key, expected_account,
+                                            authorized_business_filing_user):
     """Assert that create_invoice forwards a real Account-Id to pay-api only for callers authorized through auth."""
     mock_new_feature(monkeypatch, 'authV2AccountId', feature_on)
     identifier = 'CP1234567'
@@ -2547,11 +2552,6 @@ def test_dod(session, requests_mock, client, jwt, monkeypatch, test_name, legal_
         lambda flag, _user=None, _account_id=None: enabled_filings
         if flag == 'enabled-specific-filings' else {}
     )
-    monkeypatch.setattr(
-        'legal_api.services.flags.is_on',
-        lambda flag: True
-        if flag == 'enabled-deeper-permission-action' else {}
-    )
     dod = copy.deepcopy(FILING_HEADER)
     del dod['filing']['header']['routingSlipNumber']
     del dod['filing']['header']['waiveFees']
@@ -2631,11 +2631,6 @@ def test_ta(session, requests_mock, client, jwt, monkeypatch, test_name, legal_t
         'legal_api.services.flags.value',
         lambda flag, _user=None, _account_id=None: enabled_filings
         if flag == 'enabled-specific-filings' else []
-    )
-    monkeypatch.setattr(
-        'legal_api.services.flags.is_on',
-        lambda flag: True
-        if flag == 'enabled-deeper-permission-action' else {}
     )
     ta = copy.deepcopy(TRANSITION_FILING_TEMPLATE)
     ta['filing']['business']['identifier'] = identifier
