@@ -1480,8 +1480,6 @@ def test_validate_correction_court_order_documents(app, session, jwt, mocker, te
 
 
 @pytest.mark.parametrize('test_name, err_msg', [
-    ("test_completing_party_staff", "Should not provide completing party when correction type is STAFF"),
-    ("test_multiple_completing_parties", 'Only one completing party is allowed.'),
     ("test_multiple_custodians", "Only one custodian is allowed."),
     ("test_existing_custodian", "Custodian already exists for this business, cannot create another custodian."),
     ("test_custodian_not_voluntary_dissolution", "Custodian is only allowed in voluntary dissolution filings."),
@@ -1540,78 +1538,41 @@ def test_validate_correction_relationships_roles(session, app, jwt, test_name, e
     del filing['filing']['correction']['parties']
     del filing['filing']['correction']['nameRequest']
 
-    if test_name == "test_completing_party_staff":
-        filing['filing']['correction']['type'] = 'STAFF'
     filing['filing']['correction']['relationships'] = []
-    if test_name != "test_no_completing_parties":
-        filing['filing']['correction']['relationships'].append({
-            'entity': {
-                'givenName': 'Joe',
-                'familyName': 'Swanson',
-            },
-            'mailingAddress': {
-                'streetAddress': 'mailing_address - address line one',
-                'streetAddressAdditional': '',
-                'addressCity': 'mailing_address city',
-                'addressCountry': 'CA',
-                'postalCode': 'H0H0H0',
-                'addressRegion': 'BC'
-            },
-            'deliveryAddress': {
-                'streetAddress': 'delivery_address - address line one',
-                'streetAddressAdditional': '',
-                'addressCity': 'delivery_address city',
-                'addressCountry': 'CA',
-                'postalCode': 'H0H0H0',
-                'addressRegion': 'BC'
-            },
-            'roles': [
-                {
-                    'roleType': 'Completing Party',
-                    'appointmentDate': '2018-01-01'
-
-                }
-            ]
-        })
-
-        if test_name == "test_multiple_completing_parties":
-            filing['filing']['correction']['relationships'].append(filing['filing']['correction']['relationships'][0])
-
-    if "custodian" in test_name or test_name == "test_no_completing_parties":
-        custodian_role = {
-            'entity': {
-                'givenName': 'first',
-                'familyName': 'last',
-                'email': 'test@test.com'
-            },
-            'mailingAddress': {
-                'streetAddress': 'mailing_address - address line one',
-                'streetAddressAdditional': '',
-                'addressCity': 'mailing_address city',
-                'addressCountry': 'CA',
-                'postalCode': 'H0H0H0',
-                'addressRegion': 'BC'
-            },
-            'deliveryAddress': {
-                'streetAddress': 'delivery_address - address line one',
-                'streetAddressAdditional': '',
-                'addressCity': 'delivery_address city',
-                'addressCountry': 'CA',
-                'postalCode': 'H0H0H0',
-                'addressRegion': 'BC'
-            },
-            'roles': [
-                {
-                    'roleType': 'Custodian',
-                    'appointmentDate': '2018-01-01'
-                }
-            ]
-        }
-        if test_name == "test_multiple_custodians":
+    custodian_role = {
+        'entity': {
+            'givenName': 'first',
+            'familyName': 'last',
+            'email': 'test@test.com'
+        },
+        'mailingAddress': {
+            'streetAddress': 'mailing_address - address line one',
+            'streetAddressAdditional': '',
+            'addressCity': 'mailing_address city',
+            'addressCountry': 'CA',
+            'postalCode': 'H0H0H0',
+            'addressRegion': 'BC'
+        },
+        'deliveryAddress': {
+            'streetAddress': 'delivery_address - address line one',
+            'streetAddressAdditional': '',
+            'addressCity': 'delivery_address city',
+            'addressCountry': 'CA',
+            'postalCode': 'H0H0H0',
+            'addressRegion': 'BC'
+        },
+        'roles': [
+            {
+                'roleType': 'Custodian',
+                'appointmentDate': '2018-01-01'
+            }
+        ]
+    }
+    if test_name == "test_multiple_custodians":
             filing['filing']['correction']['relationships'].append(custodian_role)
-        # elif test_name == "test_existing_custodian":
-        #     custodian_role["entity"]["identifier"] = str(custodian.party.id)
-        filing['filing']['correction']['relationships'].append(custodian_role)
+    # elif test_name == "test_existing_custodian":
+    #     custodian_role["entity"]["identifier"] = str(custodian.party.id)
+    filing['filing']['correction']['relationships'].append(custodian_role)
 
 
     with jwt_request_context(app, jwt, [STAFF_ROLE]):

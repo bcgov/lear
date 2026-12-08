@@ -136,24 +136,6 @@ def _validate_corps_correction(business: Business, filing_dict, legal_type, msg)
         msg.extend(court_order_validation(filing_dict))
     msg.extend(_validate_court_orders_correction(filing_dict, business))
 
-    if relationships := filing_dict.get("filing", {}).get("correction", {}).get("relationships", None):
-        relationships_path = "/filing/correction/relationships"
-        completing_parties = [
-            x for x in relationships
-            if any(
-                role for role in x.get("roles", [])
-                if role["roleType"].lower().replace(" ", "_") == PartyRole.RoleTypes.COMPLETING_PARTY.value
-            )
-        ]
-        correction_type = filing_dict.get("filing").get("correction").get("type", "STAFF")
-        if correction_type == "STAFF":
-            if len(completing_parties) != 0:
-                msg.append({
-                    "error": "Should not provide completing party when correction type is STAFF",
-                    "path": relationships_path
-                })
-        elif len(completing_parties) > 1:
-            msg.append({"error": "Only one completing party is allowed.", "path": relationships_path})
 
     if business.state == Business.State.HISTORICAL:
         _validate_corps_correction_historical(business, filing_dict, msg)
