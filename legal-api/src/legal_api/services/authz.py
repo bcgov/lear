@@ -1474,6 +1474,17 @@ def get_account_products(token: str, account_id: str | None = None) -> list:
     return resp.json()
 
 
+def get_linked_account_id(token: str) -> int | str | None:
+    """Return the source (firm) account bound to the request's Account-Linking-Key, or None if auth refuses it.
+
+    - requires Account-Linking-Key header which is forwarded by _call_auth_api
+    """
+    resp = _call_auth_api("linking-keys/validate", token, get_scoped_account_id())
+    if not resp or resp.status_code != HTTPStatus.OK:
+        return None
+    return (resp.json() or {}).get("accountId")
+
+
 def has_product(code: str, token: str) -> bool:
     """Return if the user has the active product subscription for the given code.
 

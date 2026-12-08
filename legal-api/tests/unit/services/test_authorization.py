@@ -35,7 +35,7 @@ from legal_api import create_app
 from legal_api.services.authz import BASIC_USER, COLIN_SVC_ROLE, CONTACT_CENTRE_STAFF_ROLE , MAXIMUS_STAFF_ROLE, \
     PUBLIC_USER, STAFF_ROLE, SBC_STAFF_ROLE, SBC_FINANCE_STAFF_ROLE, AuthServiceUnavailableError, \
     authorized, get_auth_identifier, is_allowed, get_allowed, get_allowed_filings, get_allowable_actions, get_allowable_filings_dict, \
-    get_staff_draft_bypass_filing_types, has_blocker_filing, is_draft_rebase_scoped_filing
+    get_linked_account_id, get_staff_draft_bypass_filing_types, has_blocker_filing, is_draft_rebase_scoped_filing
 from legal_api.services.permissions import PermissionService
 from legal_api.services.warnings.business.business_checks import WarningType
 from registry_schemas.example_data import (
@@ -4367,6 +4367,37 @@ def test_authorized_account_denied(monkeypatch, app, jwt, requests_mock, caplog,
         assert not authz.authorized('CP7654321', jwt, ['edit'])
 
     assert ('Unauthorized request for account-scoped entity access: CP7654321' in caplog.text) is expected_log
+
+
+@pytest.mark.parametrize('test_name, validate_status, validate_json, expected', [
+    ('linked_key_valid', HTTPStatus.OK, {'accountId': 999, 'vendorAccountId': 2468}, 999),
+    ('linked_key_refused', HTTPStatus.FORBIDDEN, {'message': 'Invalid or unauthorized linking key.'}, None),
+    ('linked_key_or_claim_missing', HTTPStatus.BAD_REQUEST, {'message': 'Account-Linking-Key header required.'}, None),
+])
+def test_get_linked_account_id(app, jwt, requests_mock, test_name, validate_status, validate_json, expected):
+    """Assert the firm account is returned when auth validates the linking key."""
+    requests_mock.get(f"{app.config['AUTH_SVC_URL']}/linking-keys/validate",
+                      json=validate_json, status_code=validate_status)
+    with jwt_request_context(app, jwt, roles=[PUBLIC_USER], **{'Account-Linking-Key': 'test-linking-key'}):
+        assert get_linked_account_id(jwt.get_token_auth_header()) == expected
+
+
+@pytest.mark.parametrize('test_name, account_scope_on, account_id, expected_header', [
+    ('linked_key_account_scope_on', True, '2468', '2468'),
+    ('linked_key_account_scope_off', False, '2468', None),
+])
+def test_get_linked_account_id_forwards_headers(monkeypatch, app, jwt, requests_mock,
+                                                test_name, account_scope_on, account_id, expected_header):
+    """Assert validate gets the linking key, and the vendor Account-Id scoped the same as other auth calls."""
+    mock_new_feature(monkeypatch, 'authV2AccountId', account_scope_on)
+    validate_mock = requests_mock.get(f"{app.config['AUTH_SVC_URL']}/linking-keys/validate",
+                                      json={'accountId': 999, 'vendorAccountId': 2468})
+    with jwt_request_context(app, jwt, roles=[PUBLIC_USER], account_id=account_id,
+                             **{'Account-Linking-Key': 'test-linking-key'}):
+        get_linked_account_id(jwt.get_token_auth_header())
+
+    assert validate_mock.last_request.headers.get('Account-Linking-Key') == 'test-linking-key'
+    assert validate_mock.last_request.headers.get('Account-Id') == expected_header
 
 
 def test_account_products_cached_per_caller(app, jwt, requests_mock):
