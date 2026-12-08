@@ -145,11 +145,15 @@ def _validate_corps_correction(business: Business, filing_dict, legal_type, msg)
                 if role["roleType"].lower().replace(" ", "_") == PartyRole.RoleTypes.COMPLETING_PARTY.value
             )
         ]
-        if len(completing_parties) != 0:
-            msg.append({
-                "error": "Should not provide completing party",
-                "path": relationships_path
-            })
+        correction_type = filing_dict.get("filing").get("correction").get("type", "STAFF")
+        if correction_type == "STAFF":
+            if len(completing_parties) != 0:
+                msg.append({
+                    "error": "Should not provide completing party when correction type is STAFF",
+                    "path": relationships_path
+                })
+        elif len(completing_parties) > 1:
+            msg.append({"error": "Only one completing party is allowed.", "path": relationships_path})
 
     if business.state == Business.State.HISTORICAL:
         _validate_corps_correction_historical(business, filing_dict, msg)

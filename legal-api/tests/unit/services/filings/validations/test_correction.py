@@ -347,6 +347,51 @@ def test_correction_custodian(session, app, jwt, test_name, email, expected_msg)
         assert err is None
 
 
+@pytest.mark.parametrize('test_name, initial_filing, correction_filing', [
+    ('Director', CHANGE_OF_DIRECTORS, CORRECTION_COD),
+    ('Liquidator', CHANGE_OF_LIQUIDATORS, CORRECTION_COL),
+    ('Receiver', CHANGE_OF_RECEIVERS, CORRECTION_COR),
+    ('Custodian', DISSOLUTION, CORRECTION_DISS)
+])
+def test_client_correction_without_completing_party(session, app, jwt, test_name, initial_filing, correction_filing):
+    """Check that a client correction of relationships passes validation without a completing party."""
+    # setup
+    identifier = 'BC1234567'
+    business = factory_business(identifier, entity_type='BC')
+    factory_business_mailing_address(business)
+    filing_template = copy.deepcopy(FILING_TEMPLATE)
+    initial_filing_type = correction_filing['filing']['correction']['correctedFilingType']
+    filing_template['filing']['header']['name'] = initial_filing_type
+    filing_template['filing']['business']['legalType'] = 'BC'
+    filing_template['filing'][initial_filing_type] = copy.deepcopy(initial_filing)
+    if test_name == 'Custodian':
+        business.state = 'HISTORICAL'
+        filing_template['filing']['dissolution']['dissolutionType'] = 'voluntary'
+    corrected_filing = factory_completed_filing(business, filing_template)
+
+    f = copy.deepcopy(correction_filing)
+    f['filing']['header']['identifier'] = identifier
+    f['filing']['correction']['correctedFilingId'] = corrected_filing.id
+    f['filing']['correction']['type'] = 'CLIENT'
+    if test_name == 'Custodian':
+        party_id = _setup_existing_party(business, PartyRole.RoleTypes.CUSTODIAN)
+        f['filing']['correction']['relationships'][0]['entity']['identifier'] = str(party_id)
+        f['filing']['correction']['relationships'][0]['entity']['email'] = 'test@gmail.com'
+
+    assert not any(
+        role['roleType'] == 'Completing Party'
+        for relationship in f['filing']['correction']['relationships']
+        for role in relationship['roles']
+    )
+
+    with jwt_request_context(app, jwt, [STAFF_ROLE]):
+        if err := validate(business, f):
+            print(err.msg)
+
+    # check that validation passed
+    assert None is err
+
+
 def _setup_existing_party(business: Business, party_role: str, cessation_dt: str = None) -> int:
     """Create an active party with optional cessation date for the business and return the party id."""
     cess_date = date.fromisoformat(cessation_dt) if cessation_dt is not None else None
