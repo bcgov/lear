@@ -21,7 +21,7 @@ from flask import current_app
 from http import HTTPStatus
 
 
-from legal_api.services.authz import STAFF_ROLE, SYSTEM_ROLE
+from legal_api.services.authz import PUBLIC_USER, STAFF_ROLE, SYSTEM_ROLE
 from business_model.models.document import Document, DocumentType
 from tests import integration_reports
 from tests.unit.models import factory_business, factory_completed_filing, factory_incorporation_filing
@@ -105,6 +105,18 @@ def test_get_document_invalid_authorization(session, client, jwt):
     rv = client.get(f'/api/v2/businesses/{identifier}/documents/summary')
     # check
     assert rv.status_code == HTTPStatus.UNAUTHORIZED
+
+
+def test_get_document_without_access(app, session, client, jwt, requests_mock):
+    """Assert a logged in user without access to the business gets 403 for its documents."""
+    identifier = 'CP7654321'
+    factory_business(identifier)
+    requests_mock.get(f"{app.config.get('AUTH_SVC_URL')}/entities/{identifier}/authorizations", json={'roles': []})
+
+    rv = client.get(f'/api/v2/businesses/{identifier}/documents/summary',
+                    headers=create_header(jwt, [PUBLIC_USER], identifier))
+
+    assert rv.status_code == HTTPStatus.FORBIDDEN
 
 
 def test_get_coop_business_documents(session, client, jwt):

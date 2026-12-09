@@ -39,7 +39,7 @@ def get_resolutions(identifier, resolution_id=None):
     if not authorized(identifier, jwt, action=["view"]):
         return jsonify({"message":
                         f"You are not authorized to view resolutions for {identifier}."}), \
-            HTTPStatus.UNAUTHORIZED
+            HTTPStatus.FORBIDDEN
 
     # return the matching resolution
     if resolution_id:

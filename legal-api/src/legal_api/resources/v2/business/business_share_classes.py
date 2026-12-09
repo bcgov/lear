@@ -40,7 +40,7 @@ def get_share_class(identifier, share_class_id=None):
     if not authorized(identifier, jwt, action=["view"]):
         return jsonify({"message":
                         f"You are not authorized to view share classes for {identifier}."}), \
-            HTTPStatus.UNAUTHORIZED
+            HTTPStatus.FORBIDDEN
 
     # return the matching share class
     if share_class_id:

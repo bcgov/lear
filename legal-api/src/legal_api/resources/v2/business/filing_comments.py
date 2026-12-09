@@ -89,7 +89,7 @@ def post_filing_comments(identifier, filing_id):
     if not authorized(identifier, jwt, action=["add_comment"]):
         return jsonify({"message":
                         f"You are not authorized to submit a comment for {identifier}."}), \
-            HTTPStatus.UNAUTHORIZED
+            HTTPStatus.FORBIDDEN
 
     # validate comment
     err = validate(json_input, True)

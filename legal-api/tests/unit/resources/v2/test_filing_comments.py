@@ -247,7 +247,7 @@ def test_post_comment_basic_user_error(session, client, jwt):
                      json=json_data,
                      headers=create_header(jwt, [BASIC_USER]))
 
-    assert HTTPStatus.UNAUTHORIZED == rv.status_code
+    assert HTTPStatus.FORBIDDEN == rv.status_code
 
 
 def test_post_comment_mismatch_business_filing_error(session, client, jwt):

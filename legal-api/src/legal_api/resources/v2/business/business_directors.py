@@ -40,7 +40,7 @@ def get_directors(identifier, director_id=None):
     if not authorized(identifier, jwt, action=["view"]):
         return jsonify({"message":
                         f"You are not authorized to view directors for {identifier}."}), \
-            HTTPStatus.UNAUTHORIZED
+            HTTPStatus.FORBIDDEN
 
     # return the matching director
     if director_id:

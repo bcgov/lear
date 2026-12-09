@@ -67,7 +67,7 @@ def get_documents(identifier: str,
     if not authorized(identifier, jwt, ["view", ]):
         return jsonify(
             message=get_error_message(ErrorCode.NOT_AUTHORIZED, identifier=identifier)
-        ), HTTPStatus.UNAUTHORIZED
+        ), HTTPStatus.FORBIDDEN
 
     business, filing, not_found = _find_business_and_filing(identifier, filing_id)
     if not_found:

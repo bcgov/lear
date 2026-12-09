@@ -234,3 +234,17 @@ def test_business_account_settings_other_account(app, session, client, jwt, requ
                                  headers=create_header(jwt, [PUBLIC_USER], identifier))
 
     assert rv.status_code == expected
+
+
+@pytest.mark.parametrize('method', ['GET', 'PUT', 'DELETE'])
+def test_business_account_settings_without_access(app, session, client, jwt, requests_mock, method):
+    """Assert a user without access to the business gets 403 for its settings."""
+    identifier = 'BC7654321'
+    account_id = 1
+    factory_business(identifier)
+    requests_mock.get(f"{app.config.get('AUTH_SVC_URL')}/entities/{identifier}/authorizations", json={'roles': []})
+
+    rv = client.open(f'/api/v2/businesses/settings/{account_id}/{identifier}', method=method, json={},
+                     headers=create_header(jwt, [PUBLIC_USER], identifier))
+
+    assert rv.status_code == HTTPStatus.FORBIDDEN

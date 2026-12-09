@@ -39,7 +39,7 @@ def get_extended_data(identifier, filing_type=None):
     # check authorization
     if not authorized(identifier, jwt, action=["view"]):
         return jsonify({"message": f"You are not authorized to view extended data for {identifier}."}), \
-            HTTPStatus.UNAUTHORIZED
+            HTTPStatus.FORBIDDEN
 
     for_correction = str(request.args.get("forCorrection", None)).lower() == "true"
 

@@ -223,5 +223,5 @@ def test_get_addresses_unauthorized(app, session, client, jwt, requests_mock):
                     headers=create_header(jwt, [PUBLIC_USER], identifier)
                     )
     # check
-    assert rv.status_code == HTTPStatus.UNAUTHORIZED
+    assert rv.status_code == HTTPStatus.FORBIDDEN
     assert rv.json == {'message': f'You are not authorized to view addresses for {identifier}.'}

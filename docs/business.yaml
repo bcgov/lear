@@ -74,10 +74,12 @@ paths:
                 $ref: '#/components/schemas/Business'
         '401':
           description: Unauthorized
+        '403':
+          description: Forbidden. The account is not affiliated with the business.
         '404':
           description: Not Found
       operationId: get-business
-      description: '<p>Retrieve a set of information about a business.</p> <p>Access to a business and its information is dependent on the user being linked to that business, the API will return a 401 response if the user does not have access to that business.</p><p>The API will also return a 404 response if the business cannot be found.</p>'
+      description: '<p>Retrieve a set of information about a business.</p> <p>Access to a business and its information is dependent on the user being linked to that business, the API will return a 403 response if the user does not have access to that business.</p><p>The API will also return a 404 response if the business cannot be found.</p>'
       parameters:
         - $ref: '#/components/parameters/accountId'
       tags:
@@ -1644,6 +1646,8 @@ paths:
                         isCorrectionPending: false
         '401':
           description: Unauthorized
+        '403':
+          description: Forbidden. The account is not affiliated with the business.
         '404':
           description: Not Found
       parameters:
@@ -1680,7 +1684,7 @@ paths:
         '401':
           description: Unauthorized
         '403':
-          description: Forbidden. The filing is not a draft.
+          description: Forbidden. The filing is not a draft, or the account is not affiliated with the business.
         '404':
           description: Not Found
       parameters:
@@ -1835,11 +1839,11 @@ paths:
         '400':
           description: Bad request. Malformed body, filing/business/identifier not matching the path, or validation errors listed in the body.
         '401':
-          description: Unauthorized. No valid token, or the account is not affiliated with the business.
+          description: Unauthorized. No valid token.
         '402':
           description: Payment required. The invoice could not be created with the pay service; details in the body.
         '403':
-          description: Forbidden. The filing type is not allowed for this business in its current state, or a client is changing a draft that staff started.
+          description: Forbidden. The account is not affiliated with the business, the filing type is not allowed for this business in its current state, or a client is changing a draft that staff started.
         '404':
           description: Not found. The business or the filing does not exist.
         '409':
@@ -2017,6 +2021,8 @@ paths:
                 $ref: '#/components/schemas/Office'
         '401':
           description: Unauthorized
+        '403':
+          description: Forbidden. The account is not affiliated with the business.
         '404':
           description: Not Found
       operationId: get-businesses-identifier-addresses
@@ -4137,6 +4143,8 @@ paths:
                       id: 501
         '401':
           description: Unauthorized
+        '403':
+          description: Forbidden. The account is not affiliated with the business.
         '404':
           description: Not Found
       parameters:
@@ -4183,6 +4191,8 @@ paths:
                       series: []
         '401':
           description: Unauthorized
+        '403':
+          description: Forbidden. The account is not affiliated with the business.
         '404':
           description: Not Found
       parameters:
@@ -4227,6 +4237,8 @@ paths:
                         familyName: Last
         '401':
           description: Unauthorized
+        '403':
+          description: Forbidden. The account is not affiliated with the business.
         '404':
           description: Not Found
       parameters:

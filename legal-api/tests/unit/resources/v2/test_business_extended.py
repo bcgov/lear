@@ -337,3 +337,15 @@ def _create_amalgation_business(business, for_correction=False):
     amalgamating_business_json[1]['id'] = ting2.id
 
     return data
+
+
+def test_get_business_extended_without_access(app, session, client, jwt, requests_mock):
+    """Assert a user without access to the business gets 403 for its extended data."""
+    identifier = 'BC7654321'
+    factory_business(identifier)
+    requests_mock.get(f"{app.config.get('AUTH_SVC_URL')}/entities/{identifier}/authorizations", json={'roles': []})
+
+    rv = client.get(f'/api/v2/businesses/{identifier}/extended',
+                    headers=create_header(jwt, [PUBLIC_USER], identifier))
+
+    assert rv.status_code == HTTPStatus.FORBIDDEN

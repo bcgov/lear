@@ -82,7 +82,7 @@ def get_businesses(identifier: str):
     if auth_v2_denied("authV2Business", "business", identifier, jwt, ["view"]):
         return jsonify({"message":
                         f"You are not authorized to view business {identifier}."}), \
-            HTTPStatus.UNAUTHORIZED
+            HTTPStatus.FORBIDDEN
 
     is_staff = has_any_roles(jwt, [
         STAFF_ROLE,

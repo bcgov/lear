@@ -42,7 +42,7 @@ def get_addresses(identifier, addresses_id=None):
     if not authorized(identifier, jwt, action=["view"]):
         return jsonify({"message":
                         f"You are not authorized to view addresses for {identifier}."}), \
-            HTTPStatus.UNAUTHORIZED
+            HTTPStatus.FORBIDDEN
 
     address_type = request.args.get("addressType", None)
     if address_type and address_type not in Address.JSON_ADDRESS_TYPES:

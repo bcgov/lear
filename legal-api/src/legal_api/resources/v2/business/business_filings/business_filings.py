@@ -118,7 +118,7 @@ def get_filings(identifier: str, filing_id: int | None = None):
         if auth_v2_denied("authV2Filing", "filing", identifier, jwt, ["view"]):
             return jsonify({"message":
                             f"You are not authorized to view filing {identifier}."}), \
-                HTTPStatus.UNAUTHORIZED
+                HTTPStatus.FORBIDDEN
 
         return ListFilingResource.get_single_filing(identifier, filing_id)
 
@@ -137,7 +137,7 @@ def get_filing_changes(identifier: str, filing_id: int):
     if not authorized(identifier, jwt, action=["view"]):
         return jsonify({
             "message": f"You are not authorized to view filing {identifier}."
-            }), HTTPStatus.UNAUTHORIZED
+            }), HTTPStatus.FORBIDDEN
 
     if filing.status != Filing.Status.DRAFT.value:
         return jsonify({"message": "A changes report is only available for draft filings."}), HTTPStatus.BAD_REQUEST
@@ -258,7 +258,7 @@ def delete_filings(identifier, filing_id=None):
     if not authorized(identifier, jwt, action=["edit"]):
         return jsonify({"message":
                         _("You are not authorized to delete a filing for:") + identifier}), \
-            HTTPStatus.UNAUTHORIZED
+            HTTPStatus.FORBIDDEN
 
     business, filing = ListFilingResource.get_business_and_filing(identifier, filing_id)
     if not filing:
@@ -309,7 +309,7 @@ def patch_filings(identifier, filing_id=None):
     if not authorized(identifier, jwt, action=["edit"]):
         return jsonify({"message":
                         _("You are not authorized to delete a filing for:") + identifier}), \
-            HTTPStatus.UNAUTHORIZED
+            HTTPStatus.FORBIDDEN
 
     if identifier.startswith("T"):
         q = db.session.query(Filing). \
@@ -679,7 +679,7 @@ class ListFilingResource:  # pylint: disable=too-many-public-methods
             return jsonify({
                 "message": f"Not Authorized - You are not authorized to submit filings for {identifier}."
                 }), \
-                HTTPStatus.UNAUTHORIZED
+                HTTPStatus.FORBIDDEN
         if not is_allowed(business, state, filing_type, legal_type, jwt, filing_sub_type, filing):
             blockers = [blocker_type.value
                         for blocker_type, is_blocked in business_blocker_check(business, filing is not None).items()

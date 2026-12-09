@@ -111,7 +111,7 @@ def test_changes_unauthorized_without_view_access(session, client, jwt, requests
 
     rv = client.get(_changes_url(draft.id), headers=create_header(jwt, [BASIC_USER], 'WRONGUSER'))
 
-    assert rv.status_code == HTTPStatus.UNAUTHORIZED
+    assert rv.status_code == HTTPStatus.FORBIDDEN
 
 
 def test_changes_not_found_when_feature_off(session, client, jwt, monkeypatch):
