@@ -38,12 +38,12 @@ from http import HTTPStatus
 from flask_babel import _
 
 from business_common.utils.legislation_datetime import LegislationDatetime
-from business_model.models import Business, PartyRole
+from business_model.models import Business, Filing, PartyRole
 from legal_api.errors import Error
 from legal_api.services.filings.validations.common_validations import get_date, validate_offices, validate_relationships
 
 
-def validate(business: Business, filing_json: dict) -> Error | None:
+def validate(business: Business, filing_json: dict, filing_id: int | None = None) -> Error | None:
     """Validate the Change of Liquidators filing."""
     filing_type = "changeOfLiquidators"
     filing_data = filing_json["filing"][filing_type]
@@ -52,6 +52,9 @@ def validate(business: Business, filing_json: dict) -> Error | None:
     msg = []
 
     msg.extend(_validate_liquidation_date(business, filing_json, filing_type, filing_sub_type))
+
+    if filing_sub_type == "liquidationReport":
+        msg.extend(_validate_liquidation_report_year(business, filing_data, filing_type, filing_id))
 
     if filing_data.get("relationships"):
         msg.extend(_validate_liquidator_relationships(business, filing_json, filing_type, filing_sub_type))
@@ -73,6 +76,28 @@ def validate(business: Business, filing_json: dict) -> Error | None:
     if msg:
         return Error(HTTPStatus.BAD_REQUEST, msg)
     return None
+
+
+def _validate_liquidation_report_year(
+    business: Business,
+    filing_data: dict,
+    filing_type: str,
+    filing_id: int | None,
+) -> list:
+    """Validate the liquidation report year is one that can be filed now."""
+    lr_year = filing_data.get("liquidationReportYear")
+    if lr_year is None or lr_year in business.get_outstanding_lr_years():
+        return []
+
+    # resubmitting a pending filing for the same year: its year is counted as filed by the filing itself
+    if filing_id and (filing := Filing.find_by_id(filing_id)) and \
+            filing.filing_json.get("filing", {}).get(filing_type, {}).get("liquidationReportYear") == lr_year:
+        return []
+
+    return [{
+        "error": _("Liquidation report year is not available to file."),
+        "path": f"/filing/{filing_type}/liquidationReportYear"
+    }]
 
 
 def _check_role_dates(
