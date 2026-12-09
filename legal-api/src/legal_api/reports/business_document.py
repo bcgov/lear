@@ -247,7 +247,7 @@ class BusinessDocument:
         """
         return bool(value) and getattr(value, "year", 0) > 1
 
-    def _set_dates(self, business: dict):  # noqa: PLR0912
+    def _set_dates(self, business: dict):  # noqa: PLR0912, PLR0915
         """Set the business json with formatted dates."""
         # business dates
         if self._business.last_ar_date:
