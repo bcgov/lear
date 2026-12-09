@@ -806,3 +806,56 @@ def test_liquidation_report_feb_29_founding_date(app, session, mocker):
         "liquidationReportDate": "2025-03-01",
         "liquidationReportYear": 2025,
     }
+
+
+def _process_liquidation_report_for_year(business: Business, lr_year: int) -> Filing:
+    """Process a liquidationReport filing for the year and return the processed filing."""
+    filing = copy.deepcopy(FILING_TEMPLATE)
+    filing['filing']['header']['name'] = 'changeOfLiquidators'
+    filing['filing']['business']['identifier'] = business.identifier
+    filing['filing']['changeOfLiquidators'] = {
+        'type': 'liquidationReport',
+        'liquidationReportYear': lr_year,
+    }
+
+    payment_id = str(random.SystemRandom().getrandbits(0x58))
+    filing_rec = create_filing(payment_id, filing, business.id)
+    filing_rec.effective_date = datetime(2026, 4, 1, 10, 0, 0, tzinfo=timezone.utc)
+    filing_rec.save()
+
+    process_filing(FilingMessage(filing_identifier=filing_rec.id))
+    return Filing.find_by_id(filing_rec.id)
+
+
+def test_liquidation_report_out_of_order(app, session, mocker):
+    """Assert that liquidation reports filed out of order only advance last_lr_year through consecutive years."""
+    mocker.patch('business_filer.services.gcp_queue.publish', return_value=None)
+    business = create_business('BC9999998')
+    business.founding_date = datetime(2023, 3, 3, 12, 0, 0, tzinfo=UTC)
+    business.in_liquidation = True
+    business.in_liquidation_date = datetime(2023, 6, 10, 12, 0, 0, tzinfo=UTC)
+    business.last_lr_year = None
+    business.save()
+
+    # file 2025 before 2024: 2024 is still outstanding, so last_lr_year does not move
+    lr_filing_2025 = _process_liquidation_report_for_year(business, 2025)
+    business = Business.find_by_internal_id(business.id)
+
+    assert lr_filing_2025.status == Filing.Status.COMPLETED.value
+    assert lr_filing_2025.meta_data['changeOfLiquidators'] == {
+        'liquidationReportDate': '2025-03-03',
+        'liquidationReportYear': 2025,
+    }
+    assert business.last_lr_year is None
+    assert business.next_lr_min_date.year == 2024
+
+    # file 2024: 2024 and 2025 are now both filed
+    lr_filing_2024 = _process_liquidation_report_for_year(business, 2024)
+    business = Business.find_by_internal_id(business.id)
+
+    assert lr_filing_2024.meta_data['changeOfLiquidators'] == {
+        'liquidationReportDate': '2024-03-03',
+        'liquidationReportYear': 2024,
+    }
+    assert business.last_lr_year == 2025
+    assert business.next_lr_min_date.year == 2026

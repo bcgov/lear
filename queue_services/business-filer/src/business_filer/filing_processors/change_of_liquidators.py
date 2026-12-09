@@ -73,13 +73,16 @@ def _init_liquidation(business: Business, filing_meta: FilingMeta, filing_json: 
             batch_processing.last_modified = datetime.now(UTC)
 
 
-def _update_last_lr_year(business: Business):
-    """Update the business last liquidation report year."""
+def _update_last_lr_year(business: Business, lr_year: int):
+    """Advance the business last liquidation report year through every consecutive filed year."""
+    filed_lr_years = business.get_filed_lr_years([Filing.Status.COMPLETED.value]) | {lr_year}
     if business.last_lr_year:
-        business.last_lr_year += 1
+        next_lr_year = business.last_lr_year + 1
     else:
-        in_liquidation_date = LegislationDatetime.as_legislation_timezone(business.in_liquidation_date).date()
-        business.last_lr_year = in_liquidation_date.year + 1
+        next_lr_year = LegislationDatetime.as_legislation_timezone(business.in_liquidation_date).year + 1
+    while next_lr_year in filed_lr_years:
+        business.last_lr_year = next_lr_year
+        next_lr_year += 1
 
 
 def _get_last_liquidation_report_date(business_id: int) -> str | None:
@@ -154,15 +157,21 @@ def _process_change_address(business: Business, filing_meta: FilingMeta, relatio
         filing_meta.change_of_liquidators = {"lastLiquidationReportDate": last_lr_date}
 
 
-def _process_liquidation_report(business: Business, filing_meta: FilingMeta):
+def _process_liquidation_report(business: Business, filing_meta: FilingMeta, filing_json: dict):
     """Process liquidationReport sub-type."""
-    lr_date = business.next_lr_min_date
-    _update_last_lr_year(business)
-    if lr_date:
-        filing_meta.change_of_liquidators = {
-            "liquidationReportDate": lr_date.isoformat(),
-            "liquidationReportYear": lr_date.year,
-        }
+    lr_year = filing_json["filing"]["changeOfLiquidators"].get("liquidationReportYear")
+    if not lr_year and business.next_lr_min_date:
+        # filings submitted without a year are for the earliest year not yet filed
+        lr_year = business.next_lr_min_date.year
+    if not lr_year:
+        return
+
+    lr_date, _ = business.get_lr_dates(lr_year)
+    _update_last_lr_year(business, lr_year)
+    filing_meta.change_of_liquidators = {
+        "liquidationReportDate": lr_date.isoformat(),
+        "liquidationReportYear": lr_year,
+    }
 
 
 def process(business: Business, filing_rec: Filing, filing_meta: FilingMeta):
@@ -183,7 +192,7 @@ def process(business: Business, filing_rec: Filing, filing_meta: FilingMeta):
     elif sub_type == "changeAddressLiquidator":
         _process_change_address(business, filing_meta, relationships, offices)
     elif sub_type == "liquidationReport":
-        _process_liquidation_report(business, filing_meta)
+        _process_liquidation_report(business, filing_meta, filing_json)
 
     # update court order, if any is present
     if court_order := filing_json["filing"]["changeOfLiquidators"].get("courtOrder"):
