@@ -16,7 +16,7 @@
 Follows the pattern from tests/unit/services/test_pdf_service.py by
 using the app test_request_context and light-weight assertions without heavy mocking frameworks.
 """
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 
@@ -133,4 +133,27 @@ def test_set_warning_text_from_backfill_cutoff(session, app, jwt):
         assert 'Warning, data older than' in template_data['warning_text']
         assert 'January 15, 2020 at 4:30 pm Pacific time' in template_data['warning_text']
         assert 'may not appear in the Business Summary' in template_data['warning_text']
+
+
+def test_set_warning_colin_year_one_filing_date(session, app, jwt):
+    """Assert COLIN year-1 cutoff filing dates do not overflow timezone conversion."""
+    identifier = 'BC7654321'
+    request_ctx = app.test_request_context(headers=create_header(jwt, [STAFF_ROLE], identifier))
+    with request_ctx:
+        business = factory_business(identifier=identifier, entity_type='BEN')
+        factory_business_mailing_address(business)
+
+        filing_json = {"filing": {"header": {"name": "annualReport"}}}
+        filing = factory_filing(business, filing_json)
+        filing.filing_date = datetime(1, 1, 1, tzinfo=UTC)
+        filing.save()
+
+        business.backfill_cutoff_filing_id = filing.id
+
+        bd = BusinessDocument(business, 'summary')
+        template_data = bd._get_template_data()  # pylint: disable=protected-access
+
+        assert template_data.get('warning_text')
+        assert 'some historical data may not appear' in template_data['warning_text']
+        assert 'data older than' not in template_data['warning_text']
 
