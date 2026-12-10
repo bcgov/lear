@@ -39,7 +39,21 @@
          
          [[correction/addresses.html]]
 
-         [[correction/directors.html]]
+         {% if parties %}
+            {% set dir_found = namespace(value=false) %}
+
+            {% for party in parties %}
+               {% for party_role in party.roles %}
+                  {% if party_role.roleType in ['Director'] %}
+                     {% set dir_found.value = true %}
+                  {% endif %}
+               {% endfor %}        
+            {% endfor %}         
+
+            {% if dir_found.value %}
+               [[correction/directors.html]]
+            {% endif %}
+         {% endif %}
 
          {% if shareClasses and (shareClassesChange or newShareClasses or ceasedShareClasses) %}
             [[common/shareStructure.html]]
@@ -47,9 +61,28 @@
          
          [[common/resolutionDates.html]]
 
+         [[correction/courtOrders.html]]
+
          [[correction/associateType.html]]
          [[correction/rulesMemorandum.html]]
          [[correction/resolution.html]]
+
+         {% if parties %}
+            {% set custodian_found = namespace(value=false) %}
+
+            {% for party in parties %}
+               {% for party_role in party.roles %}
+                  {% if party_role.roleType in ['Custodian'] %}
+                     {% set custodian_found.value = true %}
+                  {% endif %}
+               {% endfor %}        
+            {% endfor %}         
+
+            {% if custodian_found.value %}
+               [[correction/custodianOfRecords.html]]
+            {% endif %}
+         {% endif %}
+
       </div>
       <div class="container business-details-table" >
          <div class="separator mb-4"></div>
