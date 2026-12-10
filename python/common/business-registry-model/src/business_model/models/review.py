@@ -105,7 +105,7 @@ class Review(db.Model):  # pylint: disable=too-many-instance-attributes
         if review_filter.filing_types:
             # pylint: disable=import-outside-toplevel; avoid circular import
             from .filing import Filing
-            query = (query.join(Filing, Filing.id == Review.filing_id).
+            query = (query.join(Review.filing).
                      filter(Filing._filing_type.in_(review_filter.filing_types)))  # pylint: disable=protected-access
         if review_filter.submitted_sort_by:
             column = Review.__table__.columns[mapped_sort_by_column]
