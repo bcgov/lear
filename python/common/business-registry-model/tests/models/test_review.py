@@ -22,8 +22,48 @@ from registry_schemas.example_data import (
     CONTINUATION_IN,
 )
 
-from business_model.models import Review, ReviewStatus
-from tests.models import factory_filing
+from business_model.models import Business, Filing, Review, ReviewStatus
+from tests.models import factory_business, factory_filing
+
+
+def _create_review(filing: Filing, status=ReviewStatus.AWAITING_REVIEW) -> Review:
+    review = Review()
+    review.filing_id = filing.id
+    review.status = status
+    review.save()
+    return review
+
+
+def _continuation_in_filing(nr_number='NR 1234567') -> Filing:
+    filing_dict = {
+        'filing': {
+            'header': {
+                'name': 'continuationIn',
+                'date': '2019-04-08',
+                'certifiedBy': 'full name',
+                'email': 'no_one@never.get',
+            }
+        }
+    }
+    filing_dict['filing']['continuationIn'] = copy.deepcopy(CONTINUATION_IN)
+    filing_dict['filing']['continuationIn']['nameRequest']['nrNumber'] = nr_number
+    return factory_filing(None, filing_dict)
+
+
+def _agm_extension_filing(business: Business) -> Filing:
+    filing_dict = {
+        'filing': {
+            'header': {
+                'name': 'agmExtension',
+                'date': '2019-04-08',
+                'certifiedBy': 'full name',
+                'email': 'no_one@never.get',
+            },
+            'business': {'identifier': business.identifier, 'legalType': business.legal_type},
+            'agmExtension': {'year': '2024', 'isFirstAgm': True, 'extReqForAgmYear': False}
+        }
+    }
+    return factory_filing(business, filing_dict)
 
 
 def test_review_save(session):
@@ -56,3 +96,46 @@ def test_review_save(session):
 
     review = Review.get_review(review.filing_id)
     assert review
+
+
+def test_review_json_temp_reg_filing(session):
+    """Assert the json carries the filing type and the temp registration identifier."""
+    filing = _continuation_in_filing()
+    filing.temp_reg = None
+    filing.save()
+    review = _create_review(filing)
+
+    json = review.json
+    assert json['filingType'] == 'continuationIn'
+    assert json['businessIdentifier'] is None
+    assert json['legalName'] is None
+
+
+def test_review_json_business_filing(session):
+    """Assert the json carries the business identifier and legal name for a business-backed filing."""
+    business = factory_business('BC1234567', entity_type=Business.LegalTypes.COMP.value)
+    filing = _agm_extension_filing(business)
+    review = _create_review(filing)
+
+    json = review.json
+    assert json['filingType'] == 'agmExtension'
+    assert json['businessIdentifier'] == 'BC1234567'
+    assert json['legalName'] == business.legal_name
+
+
+def test_get_paginated_reviews_filter_by_filing_type(session):
+    """Assert reviews can be filtered by the filing type of the reviewed filing."""
+    business = factory_business('BC1234568', entity_type=Business.LegalTypes.COMP.value)
+    cont_in_review = _create_review(_continuation_in_filing())
+    agm_review = _create_review(_agm_extension_filing(business))
+
+    def _ids(filing_types):
+        review_filter = Review.ReviewFilter(status=[], filing_types=filing_types)
+        result = Review.get_paginated_reviews(review_filter, '')
+        return {review['id'] for review in result['reviews']}
+
+    assert _ids([]) >= {cont_in_review.id, agm_review.id}
+    assert _ids(['continuationIn']) >= {cont_in_review.id}
+    assert agm_review.id not in _ids(['continuationIn'])
+    assert _ids(['agmExtension']) == {agm_review.id}
+    assert _ids(['agmExtension', 'continuationIn']) >= {cont_in_review.id, agm_review.id}
