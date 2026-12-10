@@ -133,7 +133,10 @@ class Review(db.Model):  # pylint: disable=too-many-instance-attributes
     def json(self) -> dict:
         """Return Review as a JSON object."""
         business = self._business
-        business_identifier = business.identifier if business else (self.filing.temp_reg if self.filing else None)
+        if business:
+            business_identifier = business.identifier
+        else:
+            business_identifier = self.filing.temp_reg if self.filing else None
         return {
             'id': self.id,
             'nrNumber': self.nr_number,
