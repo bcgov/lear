@@ -56,7 +56,7 @@ COPY ./poetry.lock ./pyproject.toml ./README.md ./LICENSE /code/
 COPY ./src /code/src
 
 RUN --mount=type=cache,target="$POETRY_CACHE_DIR" \
-  poetry install --only main --no-interaction --no-ansi
+  poetry install --only main --no-interaction --no-ansi # NOSONAR
 
 COPY . /code
 
