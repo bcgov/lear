@@ -1,22 +1,25 @@
-[tool.poetry]
+[project]
 name = "business-registry-digital-credentials"
 version = "0.2.2"
 description = ""
-authors = ["Lucas O'Neil <lucasoneil@gmail.com>"]
+authors = [{name = "Lucas O'Neil", email = "lucasoneil@gmail.com"}]
 readme = "README.md"
-packages = [{ include = "business_registry_digital_credentials", from = "src" }]
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "flask-jwt-oidc (>=0.8.0,<0.9.0)",
+    "pyjwt (>=2.8.0,<3.0.0)",
+    "requests (>=2.32.3,<3.0.0)",
+    # Git-based dependencies
+    "business-model @ git+https://github.com/bcgov/lear.git@main#subdirectory=python/common/business-registry-model",
+    "business-registry-common @ git+https://github.com/bcgov/lear.git@main#subdirectory=python/common/business-registry-common",
+]
 
-[tool.poetry.dependencies]
-python = ">=3.13,<3.14"
-flask-jwt-oidc = "^0.8.0"
-pyjwt = "^2.8.0"
-requests = "^2.32.3"
-business-model = { git = "https://github.com/bcgov/lear.git", subdirectory = "python/common/business-registry-model", branch = "main" }
-business-registry-common = { git = "https://github.com/bcgov/lear.git", subdirectory = "python/common/business-registry-common", branch = "main" }
+[tool.poetry]
+packages = [{include = "business_registry_digital_credentials", from = "src"}]
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.3.5"
-pytest-cov = "^6.0.0"
+pytest-cov = ">=6.0.0,<8.0.0"
 pytest-mock = "^3.12.0"
 ruff = "^0.11.5"
 freezegun = "^1.5.1"
