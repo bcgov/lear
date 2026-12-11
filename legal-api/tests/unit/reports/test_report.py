@@ -30,6 +30,7 @@ from legal_api.exceptions import BusinessException
 from legal_api.reports.document_service import DocumentService
 from legal_api.reports.report import Report
 from registry_schemas.example_data import (
+    AGM_EXTENSION,
     AGM_LOCATION_CHANGE,
     ALTERATION_FILING_TEMPLATE,
     AMALGAMATION_APPLICATION,
@@ -1486,6 +1487,50 @@ def test_format_agm_location_change_data(session, agm_location, expected_locatio
         report._format_agm_location_change_data(filing_data)
 
     assert filing_data["location"] == expected_location
+
+
+@pytest.mark.parametrize('test_name, agm_extension, expected_original_agm_date, expected_extended_agm_date', [
+    ('FIRST_AGM_FIRST_EXT',
+     {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False, 'expireDateApprovedExt': '2027-06-05'},
+     'December 5, 2026', 'June 5, 2027'),
+    ('FIRST_AGM_MORE_EXT',
+     {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': True, 'expireDateCurrExt': '2027-06-05',
+      'expireDateApprovedExt': '2027-12-05'},
+     'June 5, 2027', 'December 5, 2027'),
+    ('SUBSEQUENT_AGM_FIRST_EXT',
+     {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': False, 'prevAgmRefDate': '2025-06-01',
+      'expireDateApprovedExt': '2027-03-01'},
+     'September 1, 2026', 'March 1, 2027'),
+    ('SUBSEQUENT_AGM_FIRST_EXT_END_OF_AGM_YEAR',
+     {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': False, 'prevAgmRefDate': '2025-11-15',
+      'expireDateApprovedExt': '2027-06-30'},
+     'December 31, 2026', 'June 30, 2027'),
+    # granted when the AGM was due 15 months after the previous one, with no end of AGM year limit
+    ('SUBSEQUENT_AGM_FIRST_EXT_BEFORE_END_OF_AGM_YEAR_LIMIT',
+     {'year': '2024', 'isFirstAgm': False, 'extReqForAgmYear': False, 'prevAgmRefDate': '2023-11-15',
+      'expireDateApprovedExt': '2025-08-15'},
+     'February 15, 2025', 'August 15, 2025'),
+    ('SUBSEQUENT_AGM_MORE_EXT',
+     {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-11-15',
+      'expireDateCurrExt': '2027-06-30', 'expireDateApprovedExt': '2027-12-30'},
+     'June 30, 2027', 'December 30, 2027'),
+])
+def test_format_agm_extension_data(session, test_name, agm_extension,
+                                   expected_original_agm_date, expected_extended_agm_date):
+    """Assert the AGM extension letter shows the dates the extension runs from and to."""
+    report = create_report('BC1234567', 'BC', 'letterOfAgmExtension', 'agmExtension', AGM_EXTENSION)
+    # 8:00 pm Pacific on June 5 is stored as June 6 UTC
+    report._business.founding_date = datetime(2025, 6, 6, 3, tzinfo=UTC)
+    report._filing._meta_data = {
+        'agmExtension': {'totalApprovedExt': 6, 'extensionDuration': 6, 'isFinalExtension': False, **agm_extension}
+    }
+
+    with patch('legal_api.reports.report.VersionedBusinessDetailsService.get_office_revision', return_value={}):
+        filing_data = report._filing.filing_json['filing']
+        report._format_agm_extension_data(filing_data)
+
+    assert filing_data['original_agm_date'] == expected_original_agm_date
+    assert filing_data['extended_agm_date'] == expected_extended_agm_date
 # ---------------------------------------------------------------------------
 # Tests for Report._set_amalgamating_businesses
 # ---------------------------------------------------------------------------
