@@ -60,6 +60,13 @@ bp = Blueprint("worker", __name__)
 
 logger = StructuredLogging.get_logger()
 
+# staff decide the outcome of a filing in one of these statuses, a payment does not
+REVIEW_STATUSES = (
+    Filing.Status.AWAITING_REVIEW,
+    Filing.Status.REJECTED,
+    Filing.Status.APPROVED,
+)
+
 
 @bp.route("/", methods=("POST",))
 async def worker():
@@ -77,6 +84,8 @@ async def worker():
     the Queue should be noted here:
     - Empty or garbaled messages are knocked off the Q
     - If the Filing is already marked paid, skip and knock off Q
+    - If the Filing is in staff review (AWAITING_REVIEW, REJECTED or APPROVED),
+      record the payment, keep the status, publish nothing and knock off Q
     - Once the filing is marked paid, no errors should escape to the Q
     - If there's no matching filing, put back on Q
     """
@@ -151,6 +160,16 @@ async def worker():
     # in the unlikely event that the CE time is null, use now()
     filing.payment_completion_date = ce.time or datetime.now(timezone.utc)
     filing.payment_status_code = "COMPLETED"
+
+    if filing.status in REVIEW_STATUSES:
+        # the payment is recorded, but the review status is kept and nothing goes to
+        # the filer or emailer, so the filing is not processed ahead of the staff decision
+        filing.save()
+        logger.info(
+            f"payment recorded, filing: {filing.id} left in review status: {filing.status}"
+        )
+        return {}, HTTPStatus.OK
+
     filing.status = Filing.Status.PAID
     filing.save()
 
