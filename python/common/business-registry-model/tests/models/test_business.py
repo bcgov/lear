@@ -47,7 +47,7 @@ from business_model.utils.legislation_datetime import LegislationDatetime
 
 # from business_model.services import flags
 from tests import EPOCH_DATETIME, has_expected_date_str_format
-from tests.models import factory_batch, factory_batch_processing, factory_completed_filing, factory_party_role
+from tests.models import factory_batch, factory_batch_processing, factory_completed_filing, factory_filing, factory_party_role
 from tests.models import factory_business as factory_business_from_tests
 
 
@@ -1122,3 +1122,81 @@ def test_get_ar_dates_caps_max_date_at_today(monkeypatch):
     # The actual due date should remain uncapped.
     assert business.get_ar_due_date(2026) == date(2027, 1, 21)
 
+
+LR_FOUNDING_DATE = datetime(2023, 3, 3, 12, 0, tzinfo=UTC)  # noon UTC keeps the anniversary on Mar 3 in Pacific time
+
+
+def _lr_filing_json(lr_year=None):
+    """Return a liquidationReport filing json, optionally with a liquidationReportYear."""
+    filing = copy.deepcopy(FILING_HEADER)
+    filing['filing']['header']['name'] = 'changeOfLiquidators'
+    filing['filing']['changeOfLiquidators'] = {'type': 'liquidationReport'}
+    if lr_year:
+        filing['filing']['changeOfLiquidators']['liquidationReportYear'] = lr_year
+    return filing
+
+
+def _completed_lr_filing(business, lr_year):
+    """Create a completed liquidationReport filing for the year."""
+    return factory_completed_filing(business, _lr_filing_json(lr_year), filing_type='changeOfLiquidators',
+                                    filing_sub_type='liquidationReport')
+
+
+def _paid_lr_filing(business, lr_year):
+    """Create a paid (not yet processed) liquidationReport filing with the year only in filing_json."""
+    filing = factory_filing(business, _lr_filing_json(lr_year), filing_type='changeOfLiquidators',
+                            filing_sub_type='liquidationReport')
+    filing.payment_token = '123'
+    filing.payment_completion_date = datetime.now(UTC)
+    filing.save()
+    return filing
+
+
+@pytest.mark.parametrize('test_name, founding_date, lr_year, expected_min_date, expected_due_date', [
+    ('ANNIVERSARY', LR_FOUNDING_DATE, 2025, date(2025, 3, 3), date(2025, 5, 3)),
+    ('LEAP_YEAR_FOUNDING', datetime(2020, 2, 29, 12, 0, tzinfo=UTC), 2021, date(2021, 3, 1), date(2021, 5, 1)),
+])
+def test_get_lr_dates(test_name, founding_date, lr_year, expected_min_date, expected_due_date):
+    """Assert that the liquidation report min date and due date are calculated correctly."""
+    business = Business(legal_type=Business.LegalTypes.COMP.value, founding_date=founding_date)
+
+    assert business.get_lr_dates(lr_year) == (expected_min_date, expected_due_date)
+
+
+def test_get_filed_lr_years(session):
+    """Assert that filed liquidation report years are read from filing_json, filtered by status."""
+    business = factory_business_from_tests(identifier='BC7654321',
+                                           entity_type=Business.LegalTypes.COMP.value,
+                                           founding_date=LR_FOUNDING_DATE,
+                                           in_liquidation_date=IN_LIQUIDATION_DATE)
+    _completed_lr_filing(business, 2026)
+    _paid_lr_filing(business, 2025)
+
+    assert business.get_filed_lr_years([Filing.Status.COMPLETED.value]) == {2026}
+    assert business.get_filed_lr_years([Filing.Status.COMPLETED.value, Filing.Status.PAID.value]) == {2025, 2026}
+
+
+@pytest.mark.parametrize('test_name, in_liquidation_date, last_lr_year, completed_years, paid_years, today, expected', [
+    ('NOT_IN_LIQUIDATION', None, None, [], [], date(2026, 12, 7), []),
+    ('BEFORE_FIRST_ANNIVERSARY', IN_LIQUIDATION_DATE, None, [], [], date(2025, 3, 2), []),
+    ('ON_FIRST_ANNIVERSARY', IN_LIQUIDATION_DATE, None, [], [], date(2025, 3, 3), [2025]),
+    ('MULTIPLE_OUTSTANDING', IN_LIQUIDATION_DATE, None, [], [], date(2026, 12, 7), [2025, 2026]),
+    ('LAST_LR_YEAR', IN_LIQUIDATION_DATE, 2025, [], [], date(2026, 12, 7), [2026]),
+    ('FILED_OUT_OF_ORDER', IN_LIQUIDATION_DATE, None, [2026], [], date(2026, 12, 7), [2025]),
+    ('PAID_NOT_PROCESSED', IN_LIQUIDATION_DATE, None, [], [2025], date(2026, 12, 7), [2026]),
+])
+def test_get_outstanding_lr_years(session, monkeypatch, test_name, in_liquidation_date, last_lr_year,
+                                  completed_years, paid_years, today, expected):
+    """Assert that outstanding liquidation report years exclude filed years and years before their anniversary."""
+    monkeypatch.setattr(LegislationDatetime, 'datenow', lambda: today)
+    business = factory_business_from_tests(identifier='BC7654321',
+                                           entity_type=Business.LegalTypes.COMP.value,
+                                           founding_date=LR_FOUNDING_DATE,
+                                           in_liquidation_date=in_liquidation_date,
+                                           last_lr_year=last_lr_year)
+    for lr_year in completed_years:
+        _completed_lr_filing(business, lr_year)
+    for lr_year in paid_years:
+        _paid_lr_filing(business, lr_year)
+
+    assert business.get_outstanding_lr_years() == expected

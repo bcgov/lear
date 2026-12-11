@@ -32,7 +32,7 @@ from sqlalchemy.sql import and_, exists, func, not_, text
 
 from business_model.exceptions import BusinessException
 from business_model.utils.base import BaseEnum
-from business_model.utils.datetime import datetime
+from business_model.utils.datetime import date, datetime
 from business_model.utils.legislation_datetime import LegislationDatetime
 
 from .address import (
@@ -468,6 +468,48 @@ class Business(db.Model, Versioned):  # pylint: disable=too-many-instance-attrib
             # min date for liquidation report is based on the anniversary date
             years_to_add = next_lr_year - founding_date.year
             return founding_date + datedelta.datedelta(years=years_to_add)
+
+    def get_lr_dates(self, lr_year: int) -> tuple[date, date]:
+        """Get the liquidation report min date (anniversary) and due date for the specific year."""
+        founding_date = LegislationDatetime.as_legislation_timezone(self.founding_date).date()
+        lr_min_date = founding_date + datedelta.datedelta(years=lr_year - founding_date.year)
+        lr_due_date = lr_min_date + datedelta.datedelta(months=2)
+        return lr_min_date, lr_due_date
+
+    def get_filed_lr_years(self, statuses: list[str]) -> set[int]:
+        """Return the liquidation report years of this business's liquidation report filings in the given statuses."""
+        filings = Filing.get_filings_by_type_pairs(
+            self.id, [('changeOfLiquidators', 'liquidationReport')], statuses
+        )
+        return {
+            int(lr_year) for filing in filings
+            if (lr_year := filing.filing_json.get('filing', {}).get('changeOfLiquidators', {})
+                .get('liquidationReportYear'))
+        }
+
+    def get_outstanding_lr_years(self, today: date | None = None) -> list[int]:
+        """Return the liquidation report years that can be filed by today and have not been filed or submitted."""
+        if not (self.in_liquidation and self.in_liquidation_date and self.founding_date):
+            return []
+
+        if self.last_lr_year:
+            lr_year = self.last_lr_year + 1
+        else:
+            lr_year = LegislationDatetime.as_legislation_timezone(self.in_liquidation_date).year + 1
+
+        filed_lr_years = self.get_filed_lr_years([
+            Filing.Status.COMPLETED.value,
+            Filing.Status.PAID.value,
+            Filing.Status.PENDING.value,
+        ])
+        today = today or LegislationDatetime.datenow()
+
+        outstanding_lr_years = []
+        while self.get_lr_dates(lr_year)[0] <= today:
+            if lr_year not in filed_lr_years:
+                outstanding_lr_years.append(lr_year)
+            lr_year += 1
+        return outstanding_lr_years
 
     def _get_ar_date_values(self, next_ar_year):
         """Get ar min date and uncapped max date for the specific year."""
