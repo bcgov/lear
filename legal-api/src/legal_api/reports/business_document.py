@@ -239,7 +239,15 @@ class BusinessDocument:
         business["entityShortDescription"] = description.get(self._business.legal_type, "Corporation")
         business["entityInformalDescription"] = business["entityShortDescription"].lower()
 
-    def _set_dates(self, business: dict):  # noqa: PLR0912
+    @staticmethod
+    def _is_known_datetime(value) -> bool:
+        """Return False for missing or COLIN year-1 sentinel dates.
+
+        Year-1 datetimes overflow when converted to Pacific (before datetime.min).
+        """
+        return bool(value) and getattr(value, "year", 0) > 1
+
+    def _set_dates(self, business: dict):  # noqa: PLR0912, PLR0915
         """Set the business json with formatted dates."""
         # business dates
         if self._business.last_ar_date:
@@ -253,37 +261,47 @@ class BusinessDocument:
             last_agm_date = "Not Available"
         business["business"]["last_agm_date"] = last_agm_date
         if epoch_date := business["business"].get("epochFilingDate"):
-            business["business"]["epochFilingDate"] = LegislationDatetime.\
-                as_legislation_timezone(datetime.fromisoformat(epoch_date)).strftime(OUTPUT_DATE_FORMAT)
+            epoch_dt = datetime.fromisoformat(epoch_date)
+            if BusinessDocument._is_known_datetime(epoch_dt):
+                business["business"]["epochFilingDate"] = LegislationDatetime.\
+                    as_legislation_timezone(epoch_dt).strftime(OUTPUT_DATE_FORMAT)
+            else:
+                business["business"]["epochFilingDate"] = "Not Available"
         if self._business.restoration_expiry_date:
             business["business"]["restorationExpiryDate"] = LegislationDatetime.\
                 format_as_report_string(self._business.restoration_expiry_date)
         # state change dates
         for filing in business.get("stateFilings", []):
             filing_datetime = datetime.fromisoformat(filing["filingDateTime"])
-            filing["filingDateTime"] = LegislationDatetime.format_as_report_string(filing_datetime)
-            effective_datetime = LegislationDatetime\
-                .as_legislation_timezone(datetime.fromisoformat(filing["effectiveDateTime"]))
-            filing["effectiveDateTime"] = LegislationDatetime.format_as_report_string(effective_datetime)
-            filing["effectiveDate"] = effective_datetime.strftime(OUTPUT_DATE_FORMAT)
+            filing["filingDateTime"] = BusinessDocument._format_report_datetime(filing_datetime)
+            effective_datetime_raw = datetime.fromisoformat(filing["effectiveDateTime"])
+            if BusinessDocument._is_known_datetime(effective_datetime_raw):
+                effective_datetime = LegislationDatetime.as_legislation_timezone(effective_datetime_raw)
+                filing["effectiveDateTime"] = LegislationDatetime.format_as_report_string(effective_datetime)
+                filing["effectiveDate"] = effective_datetime.strftime(OUTPUT_DATE_FORMAT)
+            else:
+                filing["effectiveDateTime"] = "Not Available"
+                filing["effectiveDate"] = "Not Available"
         # name change dates
         for filing in business.get("nameChanges", []):
             filing_datetime = datetime.fromisoformat(filing["filingDateTime"])
-            filing["filingDateTime"] = LegislationDatetime.format_as_report_string(filing_datetime)
+            filing["filingDateTime"] = BusinessDocument._format_report_datetime(filing_datetime)
         # alteration change dates
         for filing in business.get("alterations", []):
             filing_datetime = datetime.fromisoformat(filing["filingDateTime"])
-            filing["filingDateTime"] = LegislationDatetime.format_as_report_string(filing_datetime)
+            filing["filingDateTime"] = BusinessDocument._format_report_datetime(filing_datetime)
         # liquidation date
         if liquidation_date := business.get("liquidation", {}).get("filingDateTime"):
             filing_datetime = datetime.fromisoformat(liquidation_date)
-            business["liquidation"]["filingDateTime"] = LegislationDatetime.format_as_report_string(filing_datetime)
+            business["liquidation"]["filingDateTime"] = BusinessDocument._format_report_datetime(filing_datetime)
         # registration dates
         if registration_datetime_str := business["business"].get("registrationDateTime"):
-            business["formatted_registration_date"] = LegislationDatetime.\
-                format_as_report_string(datetime.fromisoformat(registration_datetime_str))
+            business["formatted_registration_date"] = BusinessDocument._format_report_datetime(
+                datetime.fromisoformat(registration_datetime_str))
         # founding dates
-        if self._business.founding_date:
+        # COLIN year-1 sentinel (0001-01-01) is stored as a real datetime, so truthy checks
+        # still enter this branch. Converting it to Pacific overflows datetime.min.
+        if BusinessDocument._is_known_datetime(self._business.founding_date):
             founding_datetime = LegislationDatetime.as_legislation_timezone(self._business.founding_date)
             business["formatted_founding_date_time"] = LegislationDatetime.format_as_report_string(founding_datetime)
             business["formatted_founding_date"] = founding_datetime.strftime(OUTPUT_DATE_FORMAT)
@@ -291,7 +309,7 @@ class BusinessDocument:
             business["formatted_founding_date_time"] = "Not Available"
             business["formatted_founding_date"] = "Not Available"
         # dissolution dates
-        if self._business.dissolution_date:
+        if BusinessDocument._is_known_datetime(self._business.dissolution_date):
             dissolution_datetime = LegislationDatetime.as_legislation_timezone(self._business.dissolution_date)
             business["formatted_dissolution_date"] = dissolution_datetime.strftime(OUTPUT_DATE_FORMAT)
         # report dates
@@ -333,12 +351,29 @@ class BusinessDocument:
                 party["deliveryAddress"] = BusinessDocument._format_address(party["deliveryAddress"])
         business["parties"] = party_json
 
+    @staticmethod
+    def _format_report_datetime(date_time, default="Not Available"):
+        """Format a datetime for the PDF, or return default for missing/year-1 sentinel dates."""
+        if not BusinessDocument._is_known_datetime(date_time):
+            return default
+        return LegislationDatetime.format_as_report_string(date_time)
+
     def _set_warning(self, business: dict):
         """Set the warning."""
-        if self._business.backfill_cutoff_filing_id:
-            filing = Filing.find_by_id(self._business.backfill_cutoff_filing_id)
-
-            business["warning_text"] = f"Warning, data older than {LegislationDatetime.format_as_report_string(filing.filing_date)} may not appear in the Business Summary"
+        if not self._business.backfill_cutoff_filing_id:
+            return
+        filing = Filing.find_by_id(self._business.backfill_cutoff_filing_id)
+        if not filing:
+            return
+        if BusinessDocument._is_known_datetime(filing.filing_date):
+            cutoff = LegislationDatetime.format_as_report_string(filing.filing_date)
+            business["warning_text"] = (
+                f"Warning, data older than {cutoff} may not appear in the Business Summary"
+            )
+        else:
+            business["warning_text"] = (
+                "Warning, some historical data may not appear in the Business Summary"
+            )
 
     def _set_officers(self, business: dict):
         """Set the officers of the business (parties with officer role)."""
@@ -699,7 +734,7 @@ class BusinessDocument:
                 location_jurisdiction = region.name if region else country.name
 
             # Format incorporation date
-            if jurisdiction.incorporation_date:
+            if BusinessDocument._is_known_datetime(jurisdiction.incorporation_date):
                 incorp_date = LegislationDatetime.as_legislation_timezone(jurisdiction.incorporation_date)
                 formatted_incorporation_date = incorp_date.strftime(OUTPUT_DATE_FORMAT)
             else:
