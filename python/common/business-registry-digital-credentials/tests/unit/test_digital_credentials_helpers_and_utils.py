@@ -16,7 +16,7 @@
 Test suite to ensure that helpers and utility functions for digital credentials are working as expected
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -156,7 +156,7 @@ class TestGetRegisteredOnDateint:
         business = MagicMock()
         # Use a tz-aware UTC time mid-day in America/Vancouver so the date is
         # stable regardless of the host system's local timezone.
-        business.founding_date = datetime(2025, 1, 15, 20, 0, tzinfo=timezone.utc)
+        business.founding_date = datetime(2025, 1, 15, 20, 0, tzinfo=UTC)
         assert get_registered_on_dateint(business) == "20250115"
 
     def test_no_founding_date(self):
