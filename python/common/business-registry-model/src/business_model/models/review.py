@@ -102,11 +102,7 @@ class Review(db.Model):  # pylint: disable=too-many-instance-attributes
             query = query.filter(Review.contact_email.ilike(f'%{review_filter.contact_email}%'))
         if review_filter.status:
             query = query.filter(Review.status.in_(review_filter.status))
-        if review_filter.filing_types:
-            # pylint: disable=import-outside-toplevel; avoid circular import
-            from .filing import Filing
-            query = (query.join(Review.filing).
-                     filter(Filing._filing_type.in_(review_filter.filing_types)))  # pylint: disable=protected-access
+        query = cls._filter_by_filing(query, review_filter)
         if review_filter.submitted_sort_by:
             column = Review.__table__.columns[mapped_sort_by_column]
             query = query.order_by(column.desc() if review_filter.submitted_sort_order == 'true' else column.asc())
@@ -128,6 +124,26 @@ class Review(db.Model):  # pylint: disable=too-many-instance-attributes
             'total': total_count
         }
         return reviews
+
+    @staticmethod
+    def _filter_by_filing(query, review_filter):
+        """Return the query with the filters that go through the reviewed filing applied."""
+        if not (review_filter.filing_types or review_filter.legal_name):
+            return query
+
+        # pylint: disable=import-outside-toplevel; avoid circular import
+        from .business import Business
+        from .filing import Filing
+
+        # both filters go through the filing, so it is joined once
+        query = query.join(Review.filing)
+        if review_filter.filing_types:
+            query = query.filter(
+                Filing._filing_type.in_(review_filter.filing_types))  # pylint: disable=protected-access
+        if review_filter.legal_name:
+            query = (query.join(Business, Filing.business_id == Business.id).
+                     filter(Business.legal_name.ilike(f'%{review_filter.legal_name}%')))
+        return query
 
     @property
     def json(self) -> dict:
@@ -172,6 +188,7 @@ class Review(db.Model):  # pylint: disable=too-many-instance-attributes
         nr_number: str = ''
         identifier: str = ''
         contact_email: str = ''
+        legal_name: str = ''
         submitted_sort_by: str = ''
         submitted_sort_order: bool = ''
         page: int = 1
