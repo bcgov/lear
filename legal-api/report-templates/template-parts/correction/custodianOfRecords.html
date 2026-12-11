@@ -1,0 +1,78 @@
+<div class="no-page-break">
+  <div class="separator mt-4"></div>
+  <div class="section-title mt-4">Custodian of Records</div>
+</div>
+<table class="section-data section-data-table mt-4" role="presentation">
+  {% for party in parties %}
+    {% for party_role in party.roles %}
+      {% if party_role.roleType in ['Custodian'] %}
+        <tr class="no-page-break">
+            <td class="col-25">
+              <div class="section-sub-title">
+                {% if party.officer.partyType == 'person' %}
+                  <span class="capitalize-text">{{ party.officer.lastName }}</span>
+                  {%- if party.officer.firstName or party.officer.middleName %},{% endif %}
+                  {% if party.officer.firstName %}
+                    <span class="capitalize-text">{{ party.officer.firstName }}</span>
+                  {% endif %}
+                  {% if party.officer.middleName %}
+                    <span class="capitalize-text">{{ party.officer.middleName }}</span>
+                  {% endif %}
+                {% else %}
+                  <span class="capitalize-text">{{ party.officer.organizationName }}</span>
+                {% endif %}
+                {% if party.nameChanged %}
+                  {% if party.previousName is defined and party.previousName != '' %}
+                    <div class="director-former-name">
+                      (Formerly {{ party.previousName }})
+                    </div>
+                  {% endif %}
+                  <div class="mt-1 section-sub-title">{{ labelCorrected() }}</div>
+                {% endif %}
+              </div>
+            </td>
+            <td class="col-25">
+              <div class="section-sub-title">Mailing Address                
+                  {% if party.mailingAddress.changed %}
+                    <div>{{ labelCorrected() }}</div>
+                  {% endif %}
+              </div>
+              <div class="pt-1">{{ party.mailingAddress.streetAddress }}</div>
+              <div>{{ party.mailingAddress.streetAddressAdditional }}</div>
+              <div>
+                {{ party.mailingAddress.addressCity }}
+                {{ party.mailingAddress.addressRegion }}
+                &nbsp;{{ party.mailingAddress.postalCode }}
+              </div>
+              <div>{{ party.mailingAddress.addressCountry }}</div>
+              <div class="delivery-instructions pt-1">{{ party.mailingAddress.deliveryInstructions }}</div>
+            </td>
+            <td class="col-25">
+                <div class="section-sub-title">Delivery Address
+                    {% if not party.deliveryAddress.sameAsMailing and party.deliveryAddress.changed %}
+                     <div>{{ labelCorrected() }}</div>
+                    {% endif %}
+                </div>
+                {% if party.deliveryAddress.sameAsMailing %}
+                  <div class="pt-2">Same as mailing</div>
+                {% else %}
+                  <div class="pt-1">{{ party.deliveryAddress.streetAddress }}</div>
+                  <div>{{ party.deliveryAddress.streetAddressAdditional }}</div>
+                  <div>
+                    {{ party.deliveryAddress.addressCity }}
+                    {{ party.deliveryAddress.addressRegion }}
+                    &nbsp;{{ party.deliveryAddress.postalCode }}
+                  </div>
+                  <div>{{ party.deliveryAddress.addressCountry }}</div>
+                  <div class="delivery-instructions pt-1">{{ party.deliveryAddress.deliveryInstructions }}</div>
+                {% endif %}
+            </td>
+            <td class="col-25">
+              <div class="section-sub-title">Email Address</div>
+              <div class="pt-2">{{ party.officer.email }}</div>
+            </td>
+          </tr>
+      {% endif %}
+    {% endfor %}
+  {% endfor %}
+</table>
