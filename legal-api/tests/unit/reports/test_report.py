@@ -1903,3 +1903,82 @@ def test_affidavit_static_report_certification(session):
 
     # DRS-served bytes pass through untouched (the DRS stamp, when configured, is already in them)
     assert response.get_data() == pdf_bytes
+
+
+@pytest.mark.parametrize('prev_court_order, court_order, file_num_changed, effect_changed, details_changed', [
+    ({"id": 1,"filingId": 2,"fileNumber": "99999990","effectOfOrder": None, "orderDetails": None},
+     {"filingId": 2, "fileNumber": "99999991", "effectOfOrder": "planOfArrangement"},
+     True, True, False),
+    ({"id": 1,"filingId": 2,"fileNumber": None,"effectOfOrder": None, "orderDetails": None},
+     {"filingId": 2, "fileNumber": "99999991"},
+     True, False, False),
+    ({"id": 1,"filingId": 2,"fileNumber": "99999990","effectOfOrder": None, "orderDetails": None},
+     {"filingId": 2, "fileNumber": "99999990", "effectOfOrder": "planOfArrangement"},
+     False, True, False),
+    ({"id": 1,"filingId": 2,"fileNumber": "99999990","effectOfOrder": "planOfArrangement", "orderDetails": None},
+     {"filingId": 2, "fileNumber": "99999990"},
+     False, True, False),
+    ({"id": 1,"filingId": 2,"fileNumber": "99999990","effectOfOrder": "xxx", "orderDetails": None},
+     {"filingId": 2, "fileNumber": "99999990", "effectOfOrder": "planOfArrangement"},
+     False, True, False),
+    ({"id": 1,"filingId": 2,"fileNumber": "99999990","effectOfOrder": None, "orderDetails": None},
+     {"filingId": 2, "fileNumber": "99999990", "orderDetails": "test"},
+     False, False, True),
+    ({"id": 1,"filingId": 2,"fileNumber": "99999990","effectOfOrder": None, "orderDetails": "xxx"},
+     {"filingId": 2, "fileNumber": "99999990", "orderDetails": "test"},
+     False, False, True),
+    ({"id": 1,"filingId": 2,"fileNumber": "99999990","effectOfOrder": None, "orderDetails": "test"},
+     {"filingId": 2, "fileNumber": "99999990"},
+     False, False, True),
+])
+def test_court_order_updated(prev_court_order, court_order, file_num_changed, effect_changed, details_changed):
+    """Assert court order change flags update works as expected."""
+    Report._set_court_order_changed(prev_court_order, court_order)
+    if file_num_changed:
+        assert court_order.get("fileNumberChanged")
+    else:
+        assert "fileNumberChanged" not in court_order
+
+    if effect_changed:
+        assert court_order.get("effectOfOrderChanged")
+    else:
+        assert "effectOfOrderChanged" not in court_order
+
+    if details_changed:
+        assert court_order.get("orderDetailsChanged")
+    else:
+        assert "orderDetailsChanged" not in court_order
+
+
+@pytest.mark.parametrize('mailing, delivery, expected', [
+    (None, None, True),
+    ({'streetAddress': 'a'}, None, False),
+    (None, {'streetAddress': 'a'}, False),
+    ({"id": 1, "postalCode": "V8W 0E9","addressCity": "Victoria","addressRegion": "BC","streetAddress": "510-840 Fort St","addressCountry": "CA","deliveryInstructions": "","streetAddressAdditional": ""},
+     {"id": 2, "postalCode": "V8W 0E9","addressCity": "Victoria","addressRegion": "BC","streetAddress": "510-840 Fort St","addressCountry": "CA","deliveryInstructions": "","streetAddressAdditional": ""},
+      True),
+    ({"id": 1, "postalCode": "V8W 1E9","addressCity": "Victoria","addressRegion": "BC","streetAddress": "510-840 Fort St","addressCountry": "CA","deliveryInstructions": "","streetAddressAdditional": ""},
+     {"id": 2, "postalCode": "V8W 0E9","addressCity": "Victoria","addressRegion": "BC","streetAddress": "510-840 Fort St","addressCountry": "CA","deliveryInstructions": "","streetAddressAdditional": ""},
+      False),
+    ({"id": 1, "postalCode": "V8W 0E9","addressCity": "Victoria","addressRegion": "BC","streetAddress": "510-840 Fort St","addressCountry": "CA","deliveryInstructions": "","streetAddressAdditional": ""},
+     {"id": 2, "postalCode": "V8W 0E9","addressCity": "Vancouver","addressRegion": "BC","streetAddress": "510-840 Fort St","addressCountry": "CA","deliveryInstructions": "","streetAddressAdditional": ""},
+      False),
+    ({"id": 1, "postalCode": "V8W 0E9","addressCity": "Victoria","addressRegion": "BC","streetAddress": "510-840 Fort St","addressCountry": "CA","deliveryInstructions": "","streetAddressAdditional": ""},
+     {"id": 2, "postalCode": "V8W 0E9","addressCity": "Victoria","addressRegion": "AB","streetAddress": "510-840 Fort St","addressCountry": "CA","deliveryInstructions": "","streetAddressAdditional": ""},
+      False),
+    ({"id": 1, "postalCode": "V8W 0E9","addressCity": "Victoria","addressRegion": "BC","streetAddress": "510-840 Fort St","addressCountry": "CA","deliveryInstructions": "","streetAddressAdditional": ""},
+     {"id": 2, "postalCode": "V8W 0E9","addressCity": "Victoria","addressRegion": "BC","streetAddress": "510-1840 Fort St","addressCountry": "CA","deliveryInstructions": "","streetAddressAdditional": ""},
+      False),
+    ({"id": 1, "postalCode": "V8W 0E9","addressCity": "Victoria","addressRegion": "BC","streetAddress": "510-840 Fort St","addressCountry": "CA","deliveryInstructions": "","streetAddressAdditional": ""},
+     {"id": 2, "postalCode": "V8W 0E9","addressCity": "Victoria","addressRegion": "BC","streetAddress": "510-840 Fort St","addressCountry": "US","deliveryInstructions": "","streetAddressAdditional": ""},
+      False),
+    ({"id": 1, "postalCode": "V8W 0E9","addressCity": "Victoria","addressRegion": "BC","streetAddress": "510-840 Fort St","addressCountry": "CA","deliveryInstructions": "","streetAddressAdditional": ""},
+     {"id": 2, "postalCode": "V8W 0E9","addressCity": "Victoria","addressRegion": "BC","streetAddress": "510-840 Fort St","addressCountry": "CA","deliveryInstructions": "xxx","streetAddressAdditional": ""},
+      False),
+    ({"id": 1, "postalCode": "V8W 0E9","addressCity": "Victoria","addressRegion": "BC","streetAddress": "510-840 Fort St","addressCountry": "CA","deliveryInstructions": "","streetAddressAdditional": ""},
+     {"id": 2, "postalCode": "V8W 0E9","addressCity": "Victoria","addressRegion": "BC","streetAddress": "510-840 Fort St","addressCountry": "CA","deliveryInstructions": "","streetAddressAdditional": "xxx"},
+      False),
+])
+def test_delivery_same_as_mailing(mailing, delivery, expected):
+    """Assert delivery same as mailing works as expected."""
+    assert Report._delivery_same_as_mailing(mailing, delivery) is expected
