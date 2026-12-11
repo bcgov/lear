@@ -42,20 +42,19 @@ from http import HTTPStatus
 
 import pytest
 from simple_cloudevent import SimpleCloudEvent, to_queue_message
+from sqlalchemy import text
 
 from business_pay.database import Filing
 
 
-def create_filing(session, filing_id, filing_type, payment_token):
-    from sqlalchemy import text
-
+def create_filing(session, filing_id, filing_type, payment_token, status="PENDING"):
     sql = f"""
     INSERT into filings (id, effective_date,
     status, filing_type, payment_status_code,
     payment_id, payment_completion_date, source)
     VALUES (
     {filing_id}, '{datetime.now(timezone.utc)}',
-    'PENDING', '{filing_type}', 'PENDING',
+    '{status}', '{filing_type}', 'PENDING',
     '{payment_token}', null, 'test runner');
     """
     try:
@@ -164,3 +163,92 @@ def test_complete_worker(app, session, mocker):
 
         # CHECK the call completed
         assert rv.status_code == HTTPStatus.OK
+
+
+def send_payment_message(app, payment_token, filing_id):
+    """Post a COMPLETED payment message for the payment token to the worker."""
+    ce = create_test_payment_cloud_event(
+        pay_token=payment_token,
+        pay_status="COMPLETED",
+        filing_id=filing_id,
+    )
+    headers = {
+        "Authorization": "Bearer doesn't matter",
+        "Content-Type": "application/json",
+    }
+    with app.test_client() as client:
+        return client.post("/", json=create_test_envelope(ce), headers=headers)
+
+
+def get_filing_payment_state(session, filing_id):
+    """Return the status, payment status code and payment completion date saved for the filing."""
+    sql = text(
+        """
+        SELECT status, payment_status_code, payment_completion_date
+        FROM filings
+        WHERE id = :filing_id
+        """
+    )
+    return tuple(session.execute(sql, {"filing_id": filing_id}).one())
+
+
+# rows saved by the worker stay in the test database for the whole run,
+# so every case has its own filing id
+@pytest.mark.parametrize(
+    "test_name, filing_id, filing_type, status, expected_status, published",
+    [
+        ("pending", 13, "annualReport", "PENDING", "PAID", True),
+        ("in review", 14, "agmExtension", "AWAITING_REVIEW", "AWAITING_REVIEW", False),
+        ("rejected", 15, "agmExtension", "REJECTED", "REJECTED", False),
+        ("approved", 16, "agmExtension", "APPROVED", "APPROVED", False),
+    ],
+)
+def test_worker_payment_by_filing_status(
+    app,
+    session,
+    mocker,
+    test_name,
+    filing_id,
+    filing_type,
+    status,
+    expected_status,
+    published,
+):
+    """Assert a filing in staff review keeps its status and is not published when its payment completes."""
+    payment_token = random.SystemRandom().getrandbits(0x58)
+    expected_publish_count = 1 if published else 0
+
+    # Mock the JWT callback for GCP
+    claim = {
+        "email_verified": app.config.get("SUB_SERVICE_ACCOUNT"),
+        "email": app.config.get("SUB_SERVICE_ACCOUNT"),
+    }
+    mocker.patch("google.oauth2.id_token.verify_oauth2_token", return_value=claim)
+    filer = mocker.patch("business_pay.resources.pay_filer.publish_to_filer")
+    emailer = mocker.patch("business_pay.resources.pay_filer.publish_to_emailer")
+
+    create_filing(session, filing_id, filing_type, payment_token, status)
+
+    rv = send_payment_message(app, payment_token, filing_id)
+
+    assert rv.status_code == HTTPStatus.OK
+    saved_status, payment_status_code, payment_completion_date = (
+        get_filing_payment_state(session, filing_id)
+    )
+    assert saved_status == expected_status
+    assert payment_status_code == "COMPLETED"
+    assert payment_completion_date
+    assert filer.call_count == expected_publish_count
+    assert emailer.call_count == expected_publish_count
+
+    # the same payment message again is a duplicate, nothing changes
+    rv = send_payment_message(app, payment_token, filing_id)
+
+    assert rv.status_code == HTTPStatus.OK
+    assert get_filing_payment_state(session, filing_id) == (
+        expected_status,
+        "COMPLETED",
+        payment_completion_date,
+    )
+    assert filer.call_count == expected_publish_count
+    assert emailer.call_count == expected_publish_count
