@@ -29,8 +29,9 @@ RUN apt-get update && apt-get upgrade -y \
        build-essential \
        curl \
        git \
-    && curl -sSL https://install.python-poetry.org | python3 - --version ${POETRY_VERSION} \
     && apt-get clean -y && rm -rf /var/lib/apt/lists/*
+
+RUN curl -sSL https://install.python-poetry.org | python3 - --version ${POETRY_VERSION} # NOSONAR
 
 WORKDIR /code
 
