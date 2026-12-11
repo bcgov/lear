@@ -139,3 +139,29 @@ def test_get_paginated_reviews_filter_by_filing_type(session):
     assert agm_review.id not in _ids(['continuationIn'])
     assert _ids(['agmExtension']) == {agm_review.id}
     assert _ids(['agmExtension', 'continuationIn']) >= {cont_in_review.id, agm_review.id}
+
+
+def test_get_paginated_reviews_filter_by_legal_name(session):
+    """Assert reviews can be filtered by the legal name of the business the reviewed filing belongs to."""
+    business = factory_business('BC1234569', entity_type=Business.LegalTypes.COMP.value)
+    other_business = factory_business('BC1234570', entity_type=Business.LegalTypes.COMP.value)
+    cont_in_review = _create_review(_continuation_in_filing())
+    agm_review = _create_review(_agm_extension_filing(business))
+    other_agm_review = _create_review(_agm_extension_filing(other_business))
+
+    def _ids(legal_name, filing_types=None):
+        review_filter = Review.ReviewFilter(status=[], filing_types=filing_types or [], legal_name=legal_name)
+        result = Review.get_paginated_reviews(review_filter, '')
+        return {review['id'] for review in result['reviews']}
+
+    # no legal name: nothing is left out, including the review whose filing has no business yet
+    assert _ids('') >= {cont_in_review.id, agm_review.id, other_agm_review.id}
+    # part of the name, in any case
+    assert _ids(business.legal_name) == {agm_review.id}
+    assert _ids('NAME-BC1234569') == {agm_review.id}
+    assert _ids('legal_name-bc12345') >= {agm_review.id, other_agm_review.id}
+    assert cont_in_review.id not in _ids('legal_name')
+    assert _ids('no business has this name') == set()
+    # together with the filing type filter
+    assert _ids('bc1234570', ['agmExtension']) == {other_agm_review.id}
+    assert _ids('bc1234570', ['continuationIn']) == set()
