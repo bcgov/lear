@@ -111,13 +111,19 @@ def get_agm_extension_eligibility(business: Business, agm_extension: dict, reque
     used = relativedelta(current_deadline, original_deadline)
     months_used = max(used.years * 12 + used.months, 0)
     extension_duration = min(max_grant_months, max_total_months - months_used)
-    expire_date_approved_ext = min(current_deadline + relativedelta(months=extension_duration), latest_deadline)
+    total_approved_ext = months_used + extension_duration
+    if current_deadline == original_deadline + relativedelta(months=months_used):
+        # Whole months used: count from the original deadline, so a month end does not lose a day with each
+        # extension (December 31, June 30, December 31 and not December 30).
+        expire_date_approved_ext = original_deadline + relativedelta(months=total_approved_ext)
+    else:
+        expire_date_approved_ext = min(current_deadline + relativedelta(months=extension_duration), latest_deadline)
 
     return {
         "eligible": True,
         "reasons": reasons,
         "extensionDuration": extension_duration,
-        "totalApprovedExt": months_used + extension_duration,
+        "totalApprovedExt": total_approved_ext,
         "expireDateApprovedExt": expire_date_approved_ext.isoformat()
     }
 

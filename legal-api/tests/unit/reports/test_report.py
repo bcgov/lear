@@ -1512,8 +1512,8 @@ def test_format_agm_location_change_data(session, agm_location, expected_locatio
      'February 15, 2025', 'August 15, 2025'),
     ('SUBSEQUENT_AGM_MORE_EXT',
      {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-11-15',
-      'expireDateCurrExt': '2027-06-30', 'expireDateApprovedExt': '2027-12-30'},
-     'June 30, 2027', 'December 30, 2027'),
+      'expireDateCurrExt': '2027-06-30', 'expireDateApprovedExt': '2027-12-31'},
+     'June 30, 2027', 'December 31, 2027'),
 ])
 def test_format_agm_extension_data(session, test_name, agm_extension,
                                    expected_original_agm_date, expected_extended_agm_date):
