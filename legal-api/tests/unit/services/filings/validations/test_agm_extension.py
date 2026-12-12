@@ -13,6 +13,7 @@
 # limitations under the License.
 """Test suite to ensure AGM Extension is validated correctly."""
 import copy
+from datetime import UTC, date, datetime
 from dateutil.relativedelta import relativedelta
 from http import HTTPStatus
 from unittest.mock import patch
@@ -20,6 +21,10 @@ from unittest.mock import patch
 import pytest
 
 from business_common.utils.legislation_datetime import LegislationDatetime
+from legal_api.services.filings.validations.agm_extension import (
+    get_agm_extension_eligibility,
+    get_original_agm_deadline,
+)
 from legal_api.services.filings.validations.validation import validate
 from registry_schemas.example_data import FILING_HEADER
 from tests.unit.models import factory_business
@@ -43,18 +48,18 @@ pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
         ('FAIL_FIRST_AGM_MORE_EXT_EXCEED_LIMIT', '2021-10-01', {'year': '2023','isFirstAgm': True, 'extReqForAgmYear': True, 'expireDateCurrExt': '2024-10-01'},
          HTTPStatus.BAD_REQUEST, 'Company has received the maximum 12 months of allowable extensions.'),
         ('SUCCESS_SUBSEQUENT_AGM_FIRST_EXT', '2020-10-01', 
-         {'year': '2023','isFirstAgm': False, 'extReqForAgmYear': False, 'prevAgmRefDate':'2023-10-01', 'totalApprovedExt': 6, 'extensionDuration': 6},
+         {'year': '2024','isFirstAgm': False, 'extReqForAgmYear': False, 'prevAgmRefDate':'2023-10-01', 'totalApprovedExt': 6, 'extensionDuration': 6},
            None, None),
         ('FAIL_SUBSEQUENT_AGM_FIRST_EXT_TOO_LATE', '2020-10-01', {'year': '2023','isFirstAgm': False, 'extReqForAgmYear': False, 'prevAgmRefDate':'2022-06-01'},
          HTTPStatus.BAD_REQUEST, 'Allotted period to request extension has expired.'),
         ('SUCCESS_SUBSEQUENT_AGM_MORE_EXT', '2022-10-01',
-         {'year': '2023','isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate':'2023-06-01', 'expireDateCurrExt':'2024-05-01', 'totalApprovedExt': 12, 'extensionDuration': 1},
+         {'year': '2023','isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate':'2023-06-01', 'expireDateCurrExt':'2024-05-01', 'totalApprovedExt': 10, 'extensionDuration': 6},
          None, None),
         ('FAIL_SUBSEQUENT_AGM_MORE_EXT_TOO_LATE', '2022-10-01',
          {'year': '2023','isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate':'2023-06-01', 'expireDateCurrExt':'2023-12-01'},
           HTTPStatus.BAD_REQUEST, 'Allotted period to request extension has expired.'),
         ('FAIL_SUBSEQUENT_AGM_MORE_EXT_EXCEED_LIMIT', '2022-10-01',
-         {'year': '2023','isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate':'2023-06-01', 'expireDateCurrExt':'2024-06-01'},
+         {'year': '2023','isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate':'2023-06-01', 'expireDateCurrExt':'2024-12-31'},
           HTTPStatus.BAD_REQUEST, 'Company has received the maximum 12 months of allowable extensions.'),
         ('SUCCESS_AGM_YEAR_EQUALS_INCORPORATION', '2023-10-01',
          {'year': '2023', 'isFirstAgm': True, 'extReqForAgmYear': False,
@@ -64,6 +69,36 @@ pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
          {'year': '2022', 'isFirstAgm': True, 'extReqForAgmYear': False,
          'totalApprovedExt': 6, 'extensionDuration': 6},
          HTTPStatus.BAD_REQUEST, 'AGM year cannot be earlier than the incorporation year.'),
+        ('FAIL_AGM_YEAR_0000', '2022-01-01',
+         {'year': '0000', 'isFirstAgm': False, 'prevAgmRefDate': '2023-06-01', 'extReqForAgmYear': False,
+          'totalApprovedExt': 6, 'extensionDuration': 6},
+         HTTPStatus.BAD_REQUEST, 'AGM year cannot be earlier than the incorporation year.'),
+        ('SUCCESS_FIRST_AGM_FIRST_EXT_ON_DEADLINE', '2022-07-01',
+         {'year': '2023', 'isFirstAgm': True, 'extReqForAgmYear': False, 'totalApprovedExt': 6, 'extensionDuration': 6},
+         None, None),
+        ('FAIL_FIRST_AGM_FIRST_EXT_AFTER_DEADLINE', '2022-06-30',
+         {'year': '2023', 'isFirstAgm': True, 'extReqForAgmYear': False, 'totalApprovedExt': 6, 'extensionDuration': 6},
+         HTTPStatus.BAD_REQUEST, 'Allotted period to request extension has expired.'),
+        ('SUCCESS_FIRST_AGM_MORE_EXT_ON_EXPIRY', '2022-01-01',
+         {'year': '2023', 'isFirstAgm': True, 'extReqForAgmYear': True, 'expireDateCurrExt': '2024-01-01',
+          'totalApprovedExt': 12, 'extensionDuration': 6},
+         None, None),
+        ('FAIL_FIRST_AGM_MORE_EXT_AFTER_EXPIRY', '2022-01-01',
+         {'year': '2023', 'isFirstAgm': True, 'extReqForAgmYear': True, 'expireDateCurrExt': '2023-12-31',
+          'totalApprovedExt': 11, 'extensionDuration': 6},
+         HTTPStatus.BAD_REQUEST, 'Allotted period to request extension has expired.'),
+        ('FAIL_SUBSEQUENT_AGM_FIRST_EXT_AFTER_AGM_YEAR', '2020-10-01',
+         {'year': '2023', 'isFirstAgm': False, 'extReqForAgmYear': False, 'prevAgmRefDate': '2023-10-01',
+          'totalApprovedExt': 6, 'extensionDuration': 6},
+         HTTPStatus.BAD_REQUEST, 'Allotted period to request extension has expired.'),
+        ('SUCCESS_SUBSEQUENT_AGM_MORE_EXT_LESS_THAN_SIX_MONTHS_LEFT', '2020-10-01',
+         {'year': '2023', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2022-10-01',
+          'expireDateCurrExt': '2024-08-15', 'totalApprovedExt': 12, 'extensionDuration': 5},
+         None, None),
+        ('FAIL_SUBSEQUENT_AGM_MORE_EXT_WRONG_DURATION', '2022-10-01',
+         {'year': '2023', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2023-06-01',
+          'expireDateCurrExt': '2024-05-01', 'totalApprovedExt': 12, 'extensionDuration': 1},
+         HTTPStatus.BAD_REQUEST, 'Fail to grant extension.'),
     ]
 )
 def test_validate_agm_extension(session, mocker, test_name, founding_date, agm_ext_json, expected_code, message, monkeypatch):
@@ -87,3 +122,134 @@ def test_validate_agm_extension(session, mocker, test_name, founding_date, agm_e
                 assert message == err.msg[0]['error']
         else:
             assert not err
+
+
+@pytest.mark.parametrize(
+    'test_name, founding_date, agm_ext_json, expected_msg',
+    [
+        ('FIRST_AGM_FIRST_EXT_TOO_LATE', '2020-10-01',
+         {'year': '2023', 'isFirstAgm': True, 'extReqForAgmYear': False},
+         [{'error': 'Allotted period to request extension has expired.', 'path': '/filing/agmExtension/isFirstAgm'}]),
+        ('SUBSEQUENT_AGM_FIRST_EXT_TOO_LATE', '2020-10-01',
+         {'year': '2023', 'isFirstAgm': False, 'extReqForAgmYear': False, 'prevAgmRefDate': '2022-06-01'},
+         [{'error': 'Allotted period to request extension has expired.',
+           'path': '/filing/agmExtension/prevAgmRefDate'}]),
+        ('MORE_EXT_TOO_LATE', '2022-10-01',
+         {'year': '2023', 'isFirstAgm': True, 'extReqForAgmYear': True, 'expireDateCurrExt': '2023-12-01'},
+         [{'error': 'Allotted period to request extension has expired.',
+           'path': '/filing/agmExtension/expireDateCurrExt'}]),
+        ('MORE_EXT_TOO_LATE_AND_EXCEED_LIMIT', '2021-01-01',
+         {'year': '2023', 'isFirstAgm': True, 'extReqForAgmYear': True, 'expireDateCurrExt': '2023-07-01'},
+         [{'error': 'Allotted period to request extension has expired.',
+           'path': '/filing/agmExtension/expireDateCurrExt'},
+          {'error': 'Company has received the maximum 12 months of allowable extensions.',
+           'path': '/filing/agmExtension/expireDateCurrExt'}]),
+        ('SUBSEQUENT_AGM_NO_PREV_AGM_REF_DATE', '2022-10-01',
+         {'year': '2023', 'isFirstAgm': False, 'extReqForAgmYear': False},
+         [{'error': 'Previous AGM date or a reference date is required.',
+           'path': '/filing/agmExtension/prevAgmRefDate'}]),
+        ('MORE_EXT_NO_EXPIRY_DATE', '2022-10-01',
+         {'year': '2023', 'isFirstAgm': True, 'extReqForAgmYear': True},
+         [{'error': 'Expiry date for current extension is required.',
+           'path': '/filing/agmExtension/expireDateCurrExt'}]),
+    ]
+)
+def test_validate_agm_extension_errors(session, monkeypatch, test_name, founding_date, agm_ext_json, expected_msg):
+    """Assert every rule the request fails is returned with its path."""
+    business = factory_business(
+        identifier='BC1234567', entity_type='BC', founding_date=LegislationDatetime.as_legislation_timezone_from_date_str(founding_date)
+    )
+    filing = copy.deepcopy(FILING_HEADER)
+    filing['filing']['agmExtension'] = agm_ext_json
+    filing['filing']['header']['name'] = 'agmExtension'
+    monkeypatch.setattr(
+        'legal_api.services.flags.value',
+        lambda flag, default=None: "BC BEN CC ULC C CBEN CCC CUL"  if flag == 'support-agm-extension-entities' else default
+    )
+    with patch.object(LegislationDatetime, 'now', return_value=LegislationDatetime.as_legislation_timezone_from_date_str('2024-01-01')):
+        err = validate(business, filing)
+
+    assert err.code == HTTPStatus.BAD_REQUEST
+    assert err.msg == expected_msg
+
+
+@pytest.mark.parametrize(
+    'test_name, founding_date, agm_ext_json, expected',
+    [
+        ('FIRST_AGM', datetime(2025, 6, 5, 19, tzinfo=UTC), {'year': '2026', 'isFirstAgm': True}, date(2026, 12, 5)),
+        # 8:00 pm Pacific on June 5 is stored as June 6 UTC
+        ('FIRST_AGM_FOUNDED_IN_THE_EVENING', datetime(2025, 6, 6, 3, tzinfo=UTC),
+         {'year': '2026', 'isFirstAgm': True}, date(2026, 12, 5)),
+        ('SUBSEQUENT_AGM_15_MONTHS', datetime(2020, 6, 5, 19, tzinfo=UTC),
+         {'year': '2026', 'isFirstAgm': False, 'prevAgmRefDate': '2025-06-01'}, date(2026, 9, 1)),
+        ('SUBSEQUENT_AGM_END_OF_AGM_YEAR', datetime(2020, 6, 5, 19, tzinfo=UTC),
+         {'year': '2026', 'isFirstAgm': False, 'prevAgmRefDate': '2025-11-15'}, date(2026, 12, 31)),
+    ]
+)
+def test_get_original_agm_deadline(session, test_name, founding_date, agm_ext_json, expected):
+    """Assert the date the AGM is due before any extension."""
+    business = factory_business(identifier='BC1234567', entity_type='BC', founding_date=founding_date)
+
+    assert get_original_agm_deadline(business, agm_ext_json) == expected
+
+
+@pytest.mark.parametrize(
+    'test_name, agm_ext_json, request_date, expected',
+    [
+        ('FIRST_AGM_ON_DEADLINE', {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False}, '2026-12-05',
+         {'eligible': True, 'reasons': [], 'extensionDuration': 6, 'totalApprovedExt': 6,
+          'expireDateApprovedExt': '2027-06-05'}),
+        ('FIRST_AGM_AFTER_DEADLINE', {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False}, '2026-12-06',
+         {'eligible': False, 'reasons': ['REQUEST_PERIOD_EXPIRED']}),
+        ('SUBSEQUENT_AGM_15_MONTHS',
+         {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': False, 'prevAgmRefDate': '2025-06-01'}, '2026-09-01',
+         {'eligible': True, 'reasons': [], 'extensionDuration': 6, 'totalApprovedExt': 6,
+          'expireDateApprovedExt': '2027-03-01'}),
+        ('SUBSEQUENT_AGM_END_OF_AGM_YEAR',
+         {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': False, 'prevAgmRefDate': '2025-11-15'}, '2026-12-31',
+         {'eligible': True, 'reasons': [], 'extensionDuration': 6, 'totalApprovedExt': 6,
+          'expireDateApprovedExt': '2027-06-30'}),
+        ('SUBSEQUENT_AGM_AFTER_AGM_YEAR',
+         {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': False, 'prevAgmRefDate': '2025-11-15'}, '2027-01-01',
+         {'eligible': False, 'reasons': ['REQUEST_PERIOD_EXPIRED']}),
+        ('MORE_EXT',
+         {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-06-01',
+          'expireDateCurrExt': '2027-03-01'}, '2027-03-01',
+         {'eligible': True, 'reasons': [], 'extensionDuration': 6, 'totalApprovedExt': 12,
+          'expireDateApprovedExt': '2027-09-01'}),
+        ('MORE_EXT_FROM_MONTH_END',
+         {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-11-15',
+          'expireDateCurrExt': '2027-06-30'}, '2027-06-01',
+         {'eligible': True, 'reasons': [], 'extensionDuration': 6, 'totalApprovedExt': 12,
+          'expireDateApprovedExt': '2027-12-31'}),
+        ('MORE_EXT_AFTER_TWO_FROM_MONTH_END',
+         {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-11-15',
+          'expireDateCurrExt': '2027-12-31'}, '2027-12-01',
+         {'eligible': False, 'reasons': ['MAXIMUM_EXTENSION_REACHED']}),
+        ('MORE_EXT_FROM_PART_MONTH',
+         {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-06-01',
+          'expireDateCurrExt': '2026-11-11'}, '2026-11-01',
+         {'eligible': True, 'reasons': [], 'extensionDuration': 6, 'totalApprovedExt': 8,
+          'expireDateApprovedExt': '2027-05-11'}),
+        ('MORE_EXT_LESS_THAN_SIX_MONTHS_LEFT',
+         {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-06-01',
+          'expireDateCurrExt': '2027-05-11'}, '2027-05-01',
+         {'eligible': True, 'reasons': [], 'extensionDuration': 4, 'totalApprovedExt': 12,
+          'expireDateApprovedExt': '2027-09-01'}),
+        ('MORE_EXT_EXCEED_LIMIT',
+         {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-06-01',
+          'expireDateCurrExt': '2027-09-01'}, '2027-08-01',
+         {'eligible': False, 'reasons': ['MAXIMUM_EXTENSION_REACHED']}),
+        ('MORE_EXT_TOO_LATE_AND_EXCEED_LIMIT',
+         {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-06-01',
+          'expireDateCurrExt': '2027-09-01'}, '2027-09-02',
+         {'eligible': False, 'reasons': ['REQUEST_PERIOD_EXPIRED', 'MAXIMUM_EXTENSION_REACHED']}),
+    ]
+)
+def test_get_agm_extension_eligibility(session, test_name, agm_ext_json, request_date, expected):
+    """Assert the extension a request is granted, or the reasons it cannot be granted."""
+    business = factory_business(
+        identifier='BC1234567', entity_type='BC', founding_date=datetime(2025, 6, 5, 19, tzinfo=UTC)
+    )
+
+    assert get_agm_extension_eligibility(business, agm_ext_json, date.fromisoformat(request_date)) == expected

@@ -860,6 +860,7 @@ class Report:  # pylint: disable=too-few-public-methods, too-many-lines
             self._format_address(filing["offices"]["registeredOffice"]["mailingAddress"])
 
     def _format_agm_extension_data(self, filing):
+        from legal_api.services.filings.validations.agm_extension import get_original_agm_deadline
         meta_data = self._filing.meta_data or {}
         filing["is_first_agm"] = meta_data.get("agmExtension", {}).get("isFirstAgm", "")
         filing["agm_year"] = meta_data.get("agmExtension", {}).get("year", "")
@@ -876,9 +877,8 @@ class Report:  # pylint: disable=too-few-public-methods, too-many-lines
 
             if not has_ext_req_for_agm_year:
                 # First extension for first AGM - calculate from founding date
-                founding_date = LegislationDatetime.as_legislation_timezone(self._business.founding_date)
-                original_date_time = founding_date + relativedelta(months=18)
-                filing["original_agm_date"] = original_date_time.strftime(OUTPUT_DATE_FORMAT)
+                original_date = get_original_agm_deadline(self._business, meta_data.get("agmExtension", {}))
+                filing["original_agm_date"] = original_date.strftime(OUTPUT_DATE_FORMAT)
             else:
                 # Subsequent extension for first AGM - use expireDateCurrExt
                 expire_date_current_string = meta_data.get("agmExtension", {}).get("expireDateCurrExt", "")
@@ -890,10 +890,18 @@ class Report:  # pylint: disable=too-few-public-methods, too-many-lines
 
             if not has_ext_req_for_agm_year:
                 # First extension for subsequent AGM - calculate from prev_agm_ref_date
-                prev_agm_ref_date_str = meta_data.get("agmExtension", {}).get("prevAgmRefDate", "")
-                prev_agm_ref_date = LegislationDatetime.as_legislation_timezone_from_date_str(prev_agm_ref_date_str)
-                original_date_time = prev_agm_ref_date + relativedelta(months=15)
-                filing["original_agm_date"] = original_date_time.strftime(OUTPUT_DATE_FORMAT)
+                original_date = get_original_agm_deadline(self._business, meta_data.get("agmExtension", {}))
+                # An extension granted before the December 31 limit ends later than that limit allows,
+                # so its letter keeps the previous AGM date plus 15 months.
+                expire_date_approved_string = meta_data.get("agmExtension", {}).get("expireDateApprovedExt", "")
+                if expire_date_approved_string and (
+                    LegislationDatetime.as_legislation_timezone_from_date_str(expire_date_approved_string).date()
+                    > original_date + relativedelta(months=int(duration_numeric))
+                ):
+                    prev_agm_ref_date_str = meta_data.get("agmExtension", {}).get("prevAgmRefDate", "")
+                    prev_agm_ref_date = LegislationDatetime.as_legislation_timezone_from_date_str(prev_agm_ref_date_str)
+                    original_date = prev_agm_ref_date + relativedelta(months=15)
+                filing["original_agm_date"] = original_date.strftime(OUTPUT_DATE_FORMAT)
             else:
                 # Subsequent extension for subsequent AGM - use expireDateCurrExt
                 expire_date_current_string = meta_data.get("agmExtension", {}).get("expireDateCurrExt", "")
