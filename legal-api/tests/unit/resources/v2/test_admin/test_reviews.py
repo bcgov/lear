@@ -200,6 +200,36 @@ def test_get_reviews_by_filing_type(app, session, client, jwt, mocker, query, ex
     assert [review['filingType'] for review in rv.json.get('reviews')] == [expected_filing_type] * expected_total
 
 
+@pytest.mark.parametrize('query, expected_identifiers', [
+    ('?filingType=agmExtension&legalName=', ['BC1234567', 'BC7654321']),
+    ('?filingType=agmExtension&legalName=legal_name', ['BC1234567', 'BC7654321']),
+    ('?filingType=agmExtension&legalName=legal_name-BC1234567', ['BC1234567']),
+    ('?filingType=agmExtension&legalName=NAME-bc765', ['BC7654321']),
+    ('?filingType=agmExtension&legalName=nomatch', []),
+    # a continuation in review has no business yet, so a legal name leaves it out
+    ('?legalName=legal_name', []),
+    ('?legalName=', ['T1z3a560']),
+])
+def test_get_reviews_by_legal_name(app, session, client, jwt, mocker, query, expected_identifiers):
+    """Assert reviews are limited to the businesses whose legal name contains the given text."""
+    no_of_reviews = 1
+    create_reviews(no_of_reviews)
+    create_agm_extension_review('BC1234567')
+    create_agm_extension_review('BC7654321')
+
+    mock_response_obj = mocker.Mock()
+    mock_response_obj.json.return_value = create_nr_data(no_of_reviews)
+
+    mocker.patch('legal_api.services.NameXService.query_nr_numbers', return_value=mock_response_obj)
+
+    rv = client.get(f'/api/v2/admin/reviews{query}',
+                    headers=create_header(jwt, [STAFF_ROLE], 'user'))
+
+    assert rv.status_code == HTTPStatus.OK
+    assert rv.json.get('total') == len(expected_identifiers)
+    assert sorted(review['businessIdentifier'] for review in rv.json.get('reviews')) == expected_identifiers
+
+
 def test_get_specific_review_with_valid_user(app, session, client, jwt, mocker):
     """Assert specific review object returned for STAFF role."""
     review = create_review('T1z3a567', 'NR 8798951')

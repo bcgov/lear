@@ -38,6 +38,7 @@ def get_reviews():
         nr_number=request.args.get("nrNumber", None),
         identifier=request.args.get("identifier", None),
         contact_email=request.args.get("contactEmail", None),
+        legal_name=request.args.get("legalName", None),
         status=request.args.getlist("status", None),
         filing_types=[filing_type],
         submitted_sort_by=request.args.get("sortBy", None),
