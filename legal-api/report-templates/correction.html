@@ -39,7 +39,21 @@
          
          [[correction/addresses.html]]
 
-         [[correction/directors.html]]
+         {% if parties %}
+            {% set dir_found = namespace(value=false) %}
+
+            {% for party in parties %}
+               {% for party_role in party.roles %}
+                  {% if party_role.roleType in ['Director'] %}
+                     {% set dir_found.value = true %}
+                  {% endif %}
+               {% endfor %}        
+            {% endfor %}         
+
+            {% if dir_found.value %}
+               [[correction/directors.html]]
+            {% endif %}
+         {% endif %}
 
          {% if shareClasses and (shareClassesChange or newShareClasses or ceasedShareClasses) %}
             [[common/shareStructure.html]]
@@ -47,13 +61,33 @@
          
          [[common/resolutionDates.html]]
 
+         [[correction/courtOrders.html]]
+
          [[correction/associateType.html]]
          [[correction/rulesMemorandum.html]]
          [[correction/resolution.html]]
+
+         {% if parties %}
+            {% set custodian_found = namespace(value=false) %}
+
+            {% for party in parties %}
+               {% for party_role in party.roles %}
+                  {% if party_role.roleType in ['Custodian'] %}
+                     {% set custodian_found.value = true %}
+                  {% endif %}
+               {% endfor %}        
+            {% endfor %}         
+
+            {% if custodian_found.value %}
+               [[correction/custodianOfRecords.html]]
+            {% endif %}
+         {% endif %}
+
+         <div class="separator mt-4"></div>
+
       </div>
-      <div class="container business-details-table" >
-         <div class="separator mb-4"></div>
-         <div class="bold"><span class="details-header-text"> Correction Detail</span><span class="correction-label-added">ADDED</span></div>
+      <div class="container business-details-table">
+         <div class="bold"><span class="details-header-text">Correction Detail</span><span class="correction-label-added">ADDED</span></div>
          <div class="pt-2">Correction filed by Registry Staff on {{effective_date_time}}</div>
          <div class="pt-2 preserve-line-breaks"><span>{{correction.comment}}</span></div>
       </div>
