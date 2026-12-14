@@ -960,6 +960,48 @@ def test_post_valid_ar(session, client, jwt):
     assert filing.status == Filing.Status.PENDING.value
 
 
+def test_post_agm_extension_writes_granted_extension(session, requests_mock, client, jwt):
+    """Assert the api replaces the extension numbers the form sent with the ones the rules grant."""
+    from dateutil.relativedelta import relativedelta
+    identifier = 'BC1234567'
+    founding_date = LegislationDatetime.datenow() - relativedelta(months=12)
+    business = factory_business(identifier,
+                                founding_date=LegislationDatetime.as_legislation_timezone_from_date_str(
+                                    founding_date.isoformat()),
+                                entity_type=Business.LegalTypes.BCOMP.value)
+    factory_business_mailing_address(business)
+    filing = copy.deepcopy(FILING_HEADER)
+    filing['filing']['header']['name'] = 'agmExtension'
+    filing['filing']['business']['identifier'] = identifier
+    filing['filing']['business']['legalType'] = Business.LegalTypes.BCOMP.value
+    filing['filing']['agmExtension'] = {
+        'year': str(founding_date.year + 1),
+        'isFirstAgm': True,
+        'extReqForAgmYear': False,
+        # an older form sends its own maths; the api must not store them
+        'totalApprovedExt': 12,
+        'extensionDuration': 1,
+        'expireDateApprovedExt': '2020-01-01'
+    }
+    requests_mock.post(current_app.config.get('PAYMENT_SVC_URL'),
+                       json={'id': 22222, 'statusCode': 'COMPLETED', 'isPaymentActionRequired': False},
+                       status_code=HTTPStatus.CREATED)
+
+    rv = client.post(f'/api/v2/businesses/{identifier}/filings',
+                     json=filing,
+                     headers=create_header(jwt, [STAFF_ROLE], identifier))
+
+    assert rv.status_code == HTTPStatus.CREATED
+    assert not rv.json.get('errors')
+    granted = rv.json['filing']['agmExtension']
+    assert granted['extensionDuration'] == 6
+    assert granted['totalApprovedExt'] == 6
+    assert granted['expireDateApprovedExt'] == (founding_date + relativedelta(months=24)).isoformat()
+
+    stored = Filing.find_by_id(rv.json['filing']['header']['filingId'])
+    assert stored.filing_json['filing']['agmExtension'] == granted
+
+
 @integration_payment
 def test_payment_header(session, client, jwt):
     """Assert that a filing can be completed up to payment."""

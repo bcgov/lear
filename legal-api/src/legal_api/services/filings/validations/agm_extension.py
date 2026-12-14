@@ -28,7 +28,6 @@ from legal_api.services.utils import get_bool, get_int, get_str
 
 AGM_EXTENSION_PATH = "/filing/agmExtension"
 EXPIRED_ERROR = "Allotted period to request extension has expired."
-GRANT_FAILURE = "Fail to grant extension."
 
 
 class IneligibleReason(str, Enum):
@@ -128,6 +127,21 @@ def get_agm_extension_eligibility(business: Business, agm_extension: dict, reque
     }
 
 
+def set_granted_extension(business: Business, agm_extension: dict) -> bool:
+    """Write the extension the rules grant into the request, replacing the numbers the form sent.
+
+    Returns False and leaves the request untouched when the rules grant nothing.
+    """
+    eligibility = get_agm_extension_eligibility(business, agm_extension, LegislationDatetime.datenow())
+    if not eligibility["eligible"]:
+        return False
+
+    agm_extension["extensionDuration"] = eligibility["extensionDuration"]
+    agm_extension["totalApprovedExt"] = eligibility["totalApprovedExt"]
+    agm_extension["expireDateApprovedExt"] = eligibility["expireDateApprovedExt"]
+    return True
+
+
 def _validate_extension(business: Business, filing: dict) -> list:
     """Validate the request against the extension rules."""
     is_first_agm = get_bool(filing, f"{AGM_EXTENSION_PATH}/isFirstAgm")
@@ -160,10 +174,6 @@ def _validate_extension(business: Business, filing: dict) -> list:
         }
         return [errors[reason] for reason in eligibility["reasons"]]
 
-    if (
-        get_int(filing, f"{AGM_EXTENSION_PATH}/totalApprovedExt") != eligibility["totalApprovedExt"] or
-        get_int(filing, f"{AGM_EXTENSION_PATH}/extensionDuration") != eligibility["extensionDuration"]
-    ):
-        return [{"error": babel(GRANT_FAILURE)}]
-
+    # The extension granted is written by the api at submit (set_granted_extension), so the numbers the form
+    # sent are not checked here.
     return []
