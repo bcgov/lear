@@ -3574,4 +3574,4 @@ tomli = "*"
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.13,<3.14"
-content-hash = "195a054e52beb70258aa03450263d6c6af99c243dfa914526eb2291448fba999"
+content-hash = "13eaf71ddb23aa92f0bb60a87c937de4fe6912ec646647f2a7776852591a9c8a"

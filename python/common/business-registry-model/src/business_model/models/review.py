@@ -56,6 +56,7 @@ class Review(db.Model):  # pylint: disable=too-many-instance-attributes
 
     # relationships
     review_results = db.relationship('ReviewResult', lazy='dynamic')
+    filing = db.relationship('Filing', back_populates='review')
 
     def save(self):
         """Save the object to the database immediately."""
@@ -101,6 +102,7 @@ class Review(db.Model):  # pylint: disable=too-many-instance-attributes
             query = query.filter(Review.contact_email.ilike(f'%{review_filter.contact_email}%'))
         if review_filter.status:
             query = query.filter(Review.status.in_(review_filter.status))
+        query = cls._filter_by_filing(query, review_filter)
         if review_filter.submitted_sort_by:
             column = Review.__table__.columns[mapped_sort_by_column]
             query = query.order_by(column.desc() if review_filter.submitted_sort_order == 'true' else column.asc())
@@ -123,9 +125,34 @@ class Review(db.Model):  # pylint: disable=too-many-instance-attributes
         }
         return reviews
 
+    @staticmethod
+    def _filter_by_filing(query, review_filter):
+        """Return the query with the filters that go through the reviewed filing applied."""
+        if not (review_filter.filing_types or review_filter.legal_name):
+            return query
+
+        # pylint: disable=import-outside-toplevel; avoid circular import
+        from .business import Business
+        from .filing import Filing
+
+        # both filters go through the filing, so it is joined once
+        query = query.join(Review.filing)
+        if review_filter.filing_types:
+            query = query.filter(
+                Filing._filing_type.in_(review_filter.filing_types))  # pylint: disable=protected-access
+        if review_filter.legal_name:
+            query = (query.join(Business, Filing.business_id == Business.id).
+                     filter(Business.legal_name.ilike(f'%{review_filter.legal_name}%')))
+        return query
+
     @property
     def json(self) -> dict:
         """Return Review as a JSON object."""
+        business = self._business
+        if business:
+            business_identifier = business.identifier
+        else:
+            business_identifier = self.filing.temp_reg if self.filing else None
         return {
             'id': self.id,
             'nrNumber': self.nr_number,
@@ -135,19 +162,33 @@ class Review(db.Model):  # pylint: disable=too-many-instance-attributes
             'submissionDate': self.submission_date.isoformat(),
             'creationDate': self.creation_date.isoformat(),
             'filingId': self.filing_id,
+            'filingType': self.filing.filing_type if self.filing else None,
+            'businessIdentifier': business_identifier,
+            'legalName': business.legal_name if business else None,
             'results': [result.json for result in self.review_results]
         }
+
+    @property
+    def _business(self):
+        """Return the business the reviewed filing belongs to, None for a temp registration filing."""
+        if not self.filing or not self.filing.business_id:
+            return None
+        # pylint: disable=import-outside-toplevel; avoid circular import
+        from .business import Business
+        return Business.find_by_internal_id(self.filing.business_id)
 
     @dataclass
     class ReviewFilter:
         """Used for filtering and sorting reviews."""
 
         status: list[str] = field()
+        filing_types: list[str] = field(default_factory=list)
         start_date: str = ''
         end_date: str = ''
         nr_number: str = ''
         identifier: str = ''
         contact_email: str = ''
+        legal_name: str = ''
         submitted_sort_by: str = ''
         submitted_sort_order: bool = ''
         page: int = 1

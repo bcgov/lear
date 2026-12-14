@@ -1,31 +1,26 @@
-[tool.poetry]
+[project]
 name = "business-digital-credentials"
 version = "0.2.4"
 description = "This module is the service worker for handling events that deal with Digital Business Card credential tasks."
-authors = ["Lucas O'Neil <lucasoneil@gmail.com>"]
-license = "BSD-3-Clause"
+authors = [{name = "Lucas O'Neil", email = "lucasoneil@gmail.com"}]
+license = {text = "BSD-3-Clause"}
 readme = "README.md"
-
-
-[tool.poetry.dependencies]
-python = ">=3.13,<3.14"
-gunicorn = "23.0.0"
-launchdarkly-server-sdk = "9.15.0"
-Flask = "^3.1.2"
-
-grpcio = ">=1.78.2"
-grpcio-status = ">=1.78.2"
-
-# Git-based dependencies
-gcp-queue = { git = "https://github.com/bcgov/sbc-connect-common.git", subdirectory = "python/gcp-queue", branch = "main" }
-structured-logging = { git = "https://github.com/bcgov/sbc-connect-common.git", subdirectory = "python/structured-logging", branch = "main" }
-business-model = {git = "https://github.com/bcgov/lear.git", subdirectory = "python/common/business-registry-model", branch = "main"}
-business-registry-account = { git = "https://github.com/bcgov/lear.git", subdirectory = "python/common/business-registry-account", branch = "main" }
-business-registry-common = { git = "https://github.com/bcgov/lear.git", subdirectory = "python/common/business-registry-common", branch = "main" }
-business-registry-digital-credentials = {git = "https://github.com/bcgov/lear.git", subdirectory = "python/common/business-registry-digital-credentials", branch = "main"}
-cloud-sql-connector = { git = "https://github.com/bcgov/sbc-connect-common.git", subdirectory = "python/cloud-sql-connector", branch = "main" }
-
-
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "gunicorn (==23.0.0)",
+    "launchdarkly-server-sdk (==9.15.0)",
+    "Flask (>=3.1.2,<4.0.0)",
+    "grpcio (>=1.78.2)",
+    "grpcio-status (>=1.78.2)",
+    # Git-based dependencies
+    "gcp-queue @ git+https://github.com/bcgov/sbc-connect-common.git@main#subdirectory=python/gcp-queue",
+    "structured-logging @ git+https://github.com/bcgov/sbc-connect-common.git@main#subdirectory=python/structured-logging",
+    "business-model @ git+https://github.com/bcgov/lear.git@main#subdirectory=python/common/business-registry-model",
+    "business-registry-account @ git+https://github.com/bcgov/lear.git@main#subdirectory=python/common/business-registry-account",
+    "business-registry-common @ git+https://github.com/bcgov/lear.git@main#subdirectory=python/common/business-registry-common",
+    "business-registry-digital-credentials @ git+https://github.com/bcgov/lear.git@main#subdirectory=python/common/business-registry-digital-credentials",
+    "cloud-sql-connector @ git+https://github.com/bcgov/sbc-connect-common.git@main#subdirectory=python/cloud-sql-connector",
+]
 
 [tool.poetry.group.test.dependencies]
 pytest = "9.0.3"

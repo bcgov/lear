@@ -774,7 +774,7 @@ def format_in_dissolution_data(data: dict, config=None) -> dict:
     colin_event_metadata = {
         'colinStartEventId': int(colin_event_id) if colin_event_id is not None else None,
         'colinStartEventType': in_dissolution_data['e_event_type_cd'],
-        'colinStageEnteredAt': in_dissolution_data['e_event_dt_str'],
+        'colinStageEnteredAt': in_dissolution_data['e_event_dts_str'],
     }
     batch_processiong['meta_data'].update(colin_event_metadata)
     furnishing['meta_data'].update(colin_event_metadata)
@@ -795,7 +795,7 @@ def format_in_dissolution_data(data: dict, config=None) -> dict:
     elif corp_state in ['D2F', 'D2T'] :
         # stage 2
         batch_processiong['step'] = 'WARNING_LEVEL_2'
-        stage2_date = in_dissolution_data['e_event_dt_str']
+        stage2_date = in_dissolution_data['e_event_dts_str']
         overdue_ar = True if corp_state == 'D2F' else False
         batch_processiong['meta_data'] = {
             **batch_processiong['meta_data'],
@@ -806,7 +806,7 @@ def format_in_dissolution_data(data: dict, config=None) -> dict:
 
         furnishing['furnishing_type'] = 'GAZETTE'
         furnishing['furnishing_name'] = 'INTENT_TO_DISSOLVE'
-        furnishing['processed_data'] = stage2_date
+        furnishing['processed_date'] = stage2_date
 
         furnishing['meta_data'].update({
                 'overdueARs': overdue_ar,

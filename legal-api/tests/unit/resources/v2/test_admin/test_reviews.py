@@ -22,12 +22,12 @@ import pytest
 from http import HTTPStatus
 
 from flask import current_app
-from registry_schemas.example_data import CONTINUATION_IN
+from registry_schemas.example_data import AGM_EXTENSION, CONTINUATION_IN, FILING_HEADER
 
-from business_model.models import Filing, RegistrationBootstrap, Review, ReviewStatus
+from business_model.models import Business, Filing, RegistrationBootstrap, Review, ReviewStatus
 from legal_api.services.authz import BASIC_USER, STAFF_ROLE
 
-from tests.unit.models import factory_filing
+from tests.unit.models import factory_business, factory_filing
 from tests.unit.services.utils import create_header
 
 
@@ -66,6 +66,23 @@ def create_review(identifier, nr, status=ReviewStatus.AWAITING_REVIEW):
     review.identifier = filing_dict['filing']['continuationIn']['foreignJurisdiction']['identifier']
     review.contact_email = 'no_one@never.get'
     review.status = status
+    review.save()
+
+    return review
+
+
+def create_agm_extension_review(identifier):
+    business = factory_business(identifier, entity_type=Business.LegalTypes.COMP.value)
+    filing_dict = copy.deepcopy(FILING_HEADER)
+    filing_dict['filing']['header']['name'] = 'agmExtension'
+    filing_dict['filing']['business']['identifier'] = identifier
+    filing_dict['filing']['agmExtension'] = copy.deepcopy(AGM_EXTENSION)
+    filing = factory_filing(business, filing_dict)
+
+    review = Review()
+    review.filing_id = filing.id
+    review.contact_email = 'no_one@never.get'
+    review.status = ReviewStatus.AWAITING_REVIEW
     review.save()
 
     return review
@@ -158,6 +175,31 @@ def test_filterd_get_reviews(app, session, client, jwt, mocker):
     assert rv.json.get('reviews')[4]['nrNumber'] == 'NR 8798951'
 
 
+@pytest.mark.parametrize('query, expected_filing_type, expected_total', [
+    ('', 'continuationIn', 2),
+    ('?filingType=', 'continuationIn', 2),
+    ('?filingType=continuationIn', 'continuationIn', 2),
+    ('?filingType=agmExtension', 'agmExtension', 1),
+])
+def test_get_reviews_by_filing_type(app, session, client, jwt, mocker, query, expected_filing_type, expected_total):
+    """Assert reviews are limited to one filing type, continuation in when none is given."""
+    no_of_reviews = 2
+    create_reviews(no_of_reviews)
+    create_agm_extension_review('BC1234567')
+
+    mock_response_obj = mocker.Mock()
+    mock_response_obj.json.return_value = create_nr_data(no_of_reviews)
+
+    mocker.patch('legal_api.services.NameXService.query_nr_numbers', return_value=mock_response_obj)
+
+    rv = client.get(f'/api/v2/admin/reviews{query}',
+                    headers=create_header(jwt, [STAFF_ROLE], 'user'))
+
+    assert rv.status_code == HTTPStatus.OK
+    assert rv.json.get('total') == expected_total
+    assert [review['filingType'] for review in rv.json.get('reviews')] == [expected_filing_type] * expected_total
+
+
 def test_get_specific_review_with_valid_user(app, session, client, jwt, mocker):
     """Assert specific review object returned for STAFF role."""
     review = create_review('T1z3a567', 'NR 8798951')
@@ -173,6 +215,18 @@ def test_get_specific_review_with_valid_user(app, session, client, jwt, mocker):
     assert rv.json['id'] == review.id
     assert 'filingLink' in rv.json
     assert rv.json['filingLink'] == f'{base_url}/{filing.temp_reg}/filings/{filing.id}'
+
+
+def test_get_specific_review_for_business_filing(app, session, client, jwt):
+    """Assert the filing link uses the business identifier when the filing has no temp registration."""
+    review = create_agm_extension_review('BC1234567')
+    base_url = current_app.config.get('LEGAL_API_BASE_URL')
+
+    rv = client.get(f'/api/v2/admin/reviews/{review.id}',
+                    headers=create_header(jwt, [STAFF_ROLE], 'user'))
+
+    assert rv.status_code == HTTPStatus.OK
+    assert rv.json['filingLink'] == f'{base_url}/BC1234567/filings/{review.filing_id}'
 
 
 def test_get_specific_review_with_invalid_user(app, session, client, jwt):

@@ -242,6 +242,8 @@ class Report:  # pylint: disable=too-few-public-methods, too-many-lines
             "correction/addresses",
             "correction/associateType",
             "correction/directors",
+            "correction/courtOrders",
+            "correction/custodianOfRecords",
             "correction/legalNameChange",
             "correction/resolution",
             "correction/rulesMemorandum",
@@ -1308,6 +1310,26 @@ class Report:  # pylint: disable=too-few-public-methods, too-many-lines
         return changed
 
     @staticmethod
+    def _delivery_same_as_mailing(address1: dict, address2: dict) -> bool:
+        """Evaluate if delivery address is the same as the mailing address."""
+        if not address1 and not address2:
+            return True
+        if (not address1 and address2) or (address1 and not address2):
+            return False
+        if (
+            address1.get("postalCode", "") != address2.get("postalCode", "") or
+            address1.get("addressCity", "") != address2.get("addressCity", "") or
+            address1.get("addressRegion", "") != address2.get("addressRegion", "") or
+            address1.get("streetAddress", "") != address2.get("streetAddress", "")
+        ):
+            return False
+        return (
+            address1.get("addressCountry", "") == address2.get("addressCountry", "") and
+            address1.get("deliveryInstructions", "") == address2.get("deliveryInstructions", "") and
+            address1.get("streetAddressAdditional", "") == address2.get("streetAddressAdditional", "")
+        )
+
+    @staticmethod
     def _get_legal_type_description(legal_type):
         corp_type = CorpType.find_by_id(legal_type)
         return corp_type.full_desc if corp_type else None
@@ -1329,6 +1351,7 @@ class Report:  # pylint: disable=too-few-public-methods, too-many-lines
             self._format_party_data(filing, prev_completed_filing)
             self._format_share_class_data(filing, prev_completed_filing)
             self._format_resolution_data(filing)
+            self._format_court_order_data(filing, prev_completed_filing)
 
     def _format_name_request_data(self, filing, versioned_business: Business):
         name_request_json = filing.get("correction").get("nameRequest", {})
@@ -1345,13 +1368,14 @@ class Report:  # pylint: disable=too-few-public-methods, too-many-lines
                 filing["newLegalName"] = new_legal_name
 
     def _format_name_translations_data(self, filing, prev_completed_filing: Filing):
-        filing["listOfTranslations"] = filing["correction"].get("nameTranslations", [])
-        versioned_name_translations = VersionedBusinessDetailsService.\
-            get_name_translations_revision(prev_completed_filing.transaction_id, self._business.id)
-        filing["previousNameTranslations"] = versioned_name_translations
-        filing["nameTranslationsChange"] = \
-            sorted([translation["name"] for translation in filing["listOfTranslations"]]) != \
-            sorted([translation["name"] for translation in versioned_name_translations])
+        if "nameTranslations" in filing["correction"]:
+            filing["listOfTranslations"] = filing["correction"].get("nameTranslations", [])
+            versioned_name_translations = VersionedBusinessDetailsService.\
+                get_name_translations_revision(prev_completed_filing.transaction_id, self._business.id)
+            filing["previousNameTranslations"] = versioned_name_translations
+            filing["nameTranslationsChange"] = \
+                sorted([translation["name"] for translation in filing["listOfTranslations"]]) != \
+                sorted([translation["name"] for translation in versioned_name_translations])
 
     def _format_office_data(self, filing, prev_completed_filing: Filing, filing_type="correction"):
         filing["offices"] = {}
@@ -1420,6 +1444,9 @@ class Report:  # pylint: disable=too-few-public-methods, too-many-lines
                     if self._compare_address(party.get("deliveryAddress"), prev_party_json.get("deliveryAddress")):
                         party["deliveryAddress"]["changed"] = True
                         filing["partyChange"] = True
+                        party["deliveryAddress"]["sameAsMailing"] = (
+                            self._delivery_same_as_mailing(party.get("deliveryAddress"), party.get("mailingAddress"))
+                        )
                 elif [role for role in party.get("roles", []) if role["roleType"].lower() in ["director"]]:
                     filing["newParties"].append(party)
 
@@ -1469,6 +1496,40 @@ class Report:  # pylint: disable=too-few-public-methods, too-many-lines
 
             ceased_share_classes = [s for s in prev_share_class_json if s["id"] not in share_class_to_edit]
             filing["ceasedShareClasses"] = ceased_share_classes
+
+    @staticmethod
+    def _set_court_order_changed(prev_court_order: dict, court_order: dict):
+        """Conditionally set value changed flags for court orders."""
+        if not prev_court_order or not court_order:
+            return
+        if prev_court_order.get("fileNumber") != court_order.get("fileNumber"):
+            court_order["fileNumberChanged"] = True
+        if prev_court_order.get("effectOfOrder") != court_order.get("effectOfOrder"):
+            court_order["effectOfOrderChanged"] = True
+        if prev_court_order.get("orderDetails") != court_order.get("orderDetails"):
+            court_order["orderDetailsChanged"] = True
+
+    def _format_court_order_data(self, filing, prev_completed_filing: Filing):
+        if filing.get("correction", {}).get("courtOrders") is None:
+            return
+        prev_court_order_json = {}
+        filing["courtOrders"] = copy.deepcopy(filing.get("correction").get("courtOrders"))
+        if filing.get("courtOrders"):
+            prev_court_order_json = VersionedBusinessDetailsService.get_court_orders_revision(
+                prev_completed_filing.transaction_id,
+                prev_completed_filing.business_id)
+        if not prev_court_order_json:
+            for court_order in filing.get("courtOrders"):
+                court_order["courtOrderAdded"] = True
+            return
+        for court_order in filing.get("courtOrders"):
+            if (court_order_id := court_order.get("filingId")) and (
+                prev_court_order := next(
+                    (x for x in prev_court_order_json if x.get("filingId") == court_order_id),
+                    None,
+                )
+            ):
+                self._set_court_order_changed(prev_court_order, court_order)
 
     def _format_share_series_data(self, share_class, filing, prev_completed_filing: Filing):  # pylint: disable=too-many-locals;
         if share_class.get("series"):
@@ -1872,7 +1933,8 @@ class Report:  # pylint: disable=too-few-public-methods, too-many-lines
                 "middleName": relationship["entity"].get("middleInitial"),
                 "lastName": relationship["entity"].get("familyName"),
                 "organizationName": organization_name,
-                "partyType": "organization" if organization_name else "person"
+                "partyType": "organization" if organization_name else "person",
+                "email": relationship["entity"].get("email", ""),
             },
             "deliveryAddress": relationship.get("deliveryAddress"),
             "mailingAddress": relationship.get("mailingAddress"),

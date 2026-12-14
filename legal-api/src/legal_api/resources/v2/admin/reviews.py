@@ -30,6 +30,8 @@ from .bp import bp_admin
 @jwt.has_one_of_roles([UserRoles.staff])
 def get_reviews():
     """Return a list of reviews."""
+    # the list was continuation in only before other filing types had reviews, so that stays the default
+    filing_type = request.args.get("filingType") or Filing.FILINGS["continuationIn"].get("name")
     review_filter = Review.ReviewFilter(
         start_date=request.args.get("startDate", None),
         end_date=request.args.get("endDate", None),
@@ -37,6 +39,7 @@ def get_reviews():
         identifier=request.args.get("identifier", None),
         contact_email=request.args.get("contactEmail", None),
         status=request.args.getlist("status", None),
+        filing_types=[filing_type],
         submitted_sort_by=request.args.get("sortBy", None),
         submitted_sort_order=request.args.get("sortDesc", None),
         page=int(request.args.get("page", 1)),
@@ -179,7 +182,9 @@ def get_review(review_id: int):
 
     base_url = current_app.config.get("LEGAL_API_BASE_URL")
     filing = Filing.find_by_id(review.filing_id)
-    filing_link = f"{base_url}/{filing.temp_reg}/filings/{filing.id}"
+    # a filing on an existing business has no temp registration, so its link goes through the business
+    identifier = filing.temp_reg or result["businessIdentifier"]
+    filing_link = f"{base_url}/{identifier}/filings/{filing.id}"
     result["filingLink"] = filing_link
 
     return jsonify(result), HTTPStatus.OK

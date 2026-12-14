@@ -1,46 +1,49 @@
-[tool.poetry]
+[project]
 name = "filings-notebook-report"
 version = "0.1.4"
 description = ""
-authors = ["BrandonSharratt <brandon@daxiom.com>"]
+authors = [{name = "BrandonSharratt", email = "brandon@daxiom.com"}]
 readme = "README.md"
-packages = [{include = "notebookreport", from = "src"}]
+requires-python = ">=3.13.0,<3.14.0"
+dependencies = [
+    "jupyter (>=1.1.1,<2.0.0)",
+    "SQLAlchemy (>=2.0.40,<3.0.0)",
+    "ipython-sql (>=0.5.0,<0.6.0)",
+    "simplejson (>=3.20.1,<4.0.0)",
+    "pandas (>=2.2.3,<3.0.0)",
+    "matplotlib (>=3.10.1,<4.0.0)",
+    "papermill (>=2.6.0,<3.0.0)",
+    "schedule (>=1.2.2,<2.0.0)",
+    "attrs (>=25.3.0,<26.0.0)",
+    "future (>=1.0.0,<2.0.0)",
+    "Jinja2 (>=3.1.6,<4.0.0)",
+    "python-dateutil (>=2.9.0.post0,<3.0.0)",
+    "pytz (>=2026.5,<2027.0.0)",
+    "importlib-metadata (>=8.6.1,<9.0.0)",
+    "jsonschema (>=4.23.0,<5.0.0)",
+    "more-itertools (>=10.6.0,<11.0.0)",
+    "six (>=1.17.0,<2.0.0)",
+    "pyrsistent (>=0.20.0,<0.21.0)",
+    "zipp (>=3.21.0,<4.0.0)",
+    "Flask (>=3.1.0,<4.0.0)",
+    "MarkupSafe (>=3.0.2,<4.0.0)",
+    "aws-sam-cli (>=1.135.0,<2.0.0)",
+    "Click (>=8.1.8,<9.0.0)",
+    "python-dotenv (>=1.1.0,<2.0.0)",
+    "requests (>=2.32.3,<3.0.0)",
+    "marshmallow (>=3.26.1,<4.0.0)",
+    "Werkzeug (>=3.1.3,<4.0.0)",
+    "certifi (>=2025.1.31,<2026.0.0)",
+    "urllib3 (>=2.3.0,<3.0.0)",
+    "idna (>=3.10,<4.0.0)",
+    # Git-based dependencies
+    "structured-logging @ git+https://github.com/bcgov/sbc-connect-common.git@main#subdirectory=python/structured-logging",
+    "business-registry-account @ git+https://github.com/bcgov/lear.git#subdirectory=python/common/business-registry-account",
+    "cloud-sql-connector @ git+https://github.com/bcgov/sbc-connect-common.git@main#subdirectory=python/cloud-sql-connector",
+]
 
-[tool.poetry.dependencies]
-python = "~3.13.0"
-jupyter = "^1.1.1"
-SQLAlchemy = "^2.0.40"
-ipython-sql = "^0.5.0"
-simplejson = "^3.20.1"
-pandas = "^2.2.3"
-matplotlib = "^3.10.1"
-papermill = "^2.6.0"
-schedule = "^1.2.2"
-attrs = "^25.3.0"
-future = "^1.0.0"
-Jinja2 = "^3.1.6"
-python-dateutil = "^2.9.0.post0"
-pytz = "^2026.5"
-importlib-metadata = "^8.6.1"
-jsonschema = "^4.23.0"
-more-itertools = "^10.6.0"
-six = "^1.17.0"
-pyrsistent = "^0.20.0"
-zipp = "^3.21.0"
-Flask = "^3.1.0"
-MarkupSafe = "^3.0.2"
-aws-sam-cli = "^1.135.0"
-Click = "^8.1.8"
-python-dotenv = "^1.1.0"
-requests = "^2.32.3"
-marshmallow = "^3.26.1"
-Werkzeug = "^3.1.3"
-certifi = "^2025.1.31"
-urllib3 = "^2.3.0"
-idna = "^3.10"
-structured-logging = {git = "https://github.com/bcgov/sbc-connect-common.git", rev = "main", subdirectory = "python/structured-logging"}
-business-registry-account = {git = "https://github.com/bcgov/lear.git", subdirectory = "python/common/business-registry-account"}
-cloud-sql-connector = {git = "https://github.com/bcgov/sbc-connect-common.git", rev = "main", subdirectory = "python/cloud-sql-connector"}
+[tool.poetry]
+packages = [{include = "notebookreport", from = "src"}]
 
 [tool.poetry.group.test.dependencies]
 pytest = "^8.3.5"
