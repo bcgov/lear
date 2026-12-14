@@ -247,33 +247,32 @@ class BusinessDocument:
         """
         return bool(value) and getattr(value, "year", 0) > 1
 
-    def _set_dates(self, business: dict):  # noqa: PLR0912, PLR0915
-        """Set the business json with formatted dates."""
-        # business dates
-        if self._business.last_ar_date:
-            last_ar_date = self._business.last_ar_date.strftime(OUTPUT_DATE_FORMAT)
-        else:
-            last_ar_date = "Not Available"
-        business["business"]["last_ar_date"] = last_ar_date
-        if self._business.last_agm_date:
-            last_agm_date = self._business.last_agm_date.strftime(OUTPUT_DATE_FORMAT)
-        else:
-            last_agm_date = "Not Available"
-        business["business"]["last_agm_date"] = last_agm_date
-        if epoch_date := business["business"].get("epochFilingDate"):
-            epoch_dt = datetime.fromisoformat(epoch_date)
-            if BusinessDocument._is_known_datetime(epoch_dt):
-                business["business"]["epochFilingDate"] = LegislationDatetime.\
-                    as_legislation_timezone(epoch_dt).strftime(OUTPUT_DATE_FORMAT)
-            else:
-                business["business"]["epochFilingDate"] = "Not Available"
-        if self._business.restoration_expiry_date:
-            business["business"]["restorationExpiryDate"] = LegislationDatetime.\
-                format_as_report_string(self._business.restoration_expiry_date)
-        # state change dates
-        for filing in business.get("stateFilings", []):
-            filing_datetime = datetime.fromisoformat(filing["filingDateTime"])
-            filing["filingDateTime"] = BusinessDocument._format_report_datetime(filing_datetime)
+    @staticmethod
+    def _format_plain_date_or_na(value) -> str:
+        """Format a date with strftime, or Not Available when missing."""
+        if value:
+            return value.strftime(OUTPUT_DATE_FORMAT)
+        return "Not Available"
+
+    @staticmethod
+    def _format_legislation_date_or_na(value) -> str:
+        """Format a known datetime in legislation timezone, or Not Available."""
+        if not BusinessDocument._is_known_datetime(value):
+            return "Not Available"
+        return LegislationDatetime.as_legislation_timezone(value).strftime(OUTPUT_DATE_FORMAT)
+
+    @staticmethod
+    def _format_iso_filing_dates(filings: list):
+        """Replace each filing's ISO filingDateTime with the report string."""
+        for filing in filings:
+            filing["filingDateTime"] = BusinessDocument._format_report_datetime(
+                datetime.fromisoformat(filing["filingDateTime"]))
+
+    @staticmethod
+    def _format_state_filing_dates(filings: list):
+        """Format state-change filing and effective dates for the PDF."""
+        for filing in filings:
+            BusinessDocument._format_iso_filing_dates([filing])
             effective_datetime_raw = datetime.fromisoformat(filing["effectiveDateTime"])
             if BusinessDocument._is_known_datetime(effective_datetime_raw):
                 effective_datetime = LegislationDatetime.as_legislation_timezone(effective_datetime_raw)
@@ -282,45 +281,47 @@ class BusinessDocument:
             else:
                 filing["effectiveDateTime"] = "Not Available"
                 filing["effectiveDate"] = "Not Available"
-        # name change dates
-        for filing in business.get("nameChanges", []):
-            filing_datetime = datetime.fromisoformat(filing["filingDateTime"])
-            filing["filingDateTime"] = BusinessDocument._format_report_datetime(filing_datetime)
-        # alteration change dates
-        for filing in business.get("alterations", []):
-            filing_datetime = datetime.fromisoformat(filing["filingDateTime"])
-            filing["filingDateTime"] = BusinessDocument._format_report_datetime(filing_datetime)
-        # liquidation date
-        if liquidation_date := business.get("liquidation", {}).get("filingDateTime"):
-            filing_datetime = datetime.fromisoformat(liquidation_date)
-            business["liquidation"]["filingDateTime"] = BusinessDocument._format_report_datetime(filing_datetime)
-        # registration dates
-        if registration_datetime_str := business["business"].get("registrationDateTime"):
-            business["formatted_registration_date"] = BusinessDocument._format_report_datetime(
-                datetime.fromisoformat(registration_datetime_str))
-        # founding dates
-        # COLIN year-1 sentinel (0001-01-01) is stored as a real datetime, so truthy checks
-        # still enter this branch. Converting it to Pacific overflows datetime.min.
+
+    def _set_founding_dates(self, business: dict):
+        """Set founding date strings, treating COLIN year-1 as Not Available."""
         if BusinessDocument._is_known_datetime(self._business.founding_date):
             founding_datetime = LegislationDatetime.as_legislation_timezone(self._business.founding_date)
             business["formatted_founding_date_time"] = LegislationDatetime.format_as_report_string(founding_datetime)
             business["formatted_founding_date"] = founding_datetime.strftime(OUTPUT_DATE_FORMAT)
-        else:
-            business["formatted_founding_date_time"] = "Not Available"
-            business["formatted_founding_date"] = "Not Available"
-        # dissolution dates
+            return
+        business["formatted_founding_date_time"] = "Not Available"
+        business["formatted_founding_date"] = "Not Available"
+
+    def _set_dates(self, business: dict):
+        """Set the business json with formatted dates."""
+        business["business"]["last_ar_date"] = BusinessDocument._format_plain_date_or_na(self._business.last_ar_date)
+        business["business"]["last_agm_date"] = BusinessDocument._format_plain_date_or_na(self._business.last_agm_date)
+        if epoch_date := business["business"].get("epochFilingDate"):
+            business["business"]["epochFilingDate"] = BusinessDocument._format_legislation_date_or_na(
+                datetime.fromisoformat(epoch_date))
+        if self._business.restoration_expiry_date:
+            business["business"]["restorationExpiryDate"] = LegislationDatetime.\
+                format_as_report_string(self._business.restoration_expiry_date)
+        BusinessDocument._format_state_filing_dates(business.get("stateFilings", []))
+        BusinessDocument._format_iso_filing_dates(business.get("nameChanges", []))
+        BusinessDocument._format_iso_filing_dates(business.get("alterations", []))
+        if liquidation_date := business.get("liquidation", {}).get("filingDateTime"):
+            business["liquidation"]["filingDateTime"] = BusinessDocument._format_report_datetime(
+                datetime.fromisoformat(liquidation_date))
+        if registration_datetime_str := business["business"].get("registrationDateTime"):
+            business["formatted_registration_date"] = BusinessDocument._format_report_datetime(
+                datetime.fromisoformat(registration_datetime_str))
+        self._set_founding_dates(business)
         if BusinessDocument._is_known_datetime(self._business.dissolution_date):
-            dissolution_datetime = LegislationDatetime.as_legislation_timezone(self._business.dissolution_date)
-            business["formatted_dissolution_date"] = dissolution_datetime.strftime(OUTPUT_DATE_FORMAT)
-        # report dates
+            business["formatted_dissolution_date"] = BusinessDocument._format_legislation_date_or_na(
+                self._business.dissolution_date)
         business["report_date_time"] = LegislationDatetime.format_as_report_string(self._report_date_time)
         business["report_date"] = self._report_date_time.strftime(OUTPUT_DATE_FORMAT)
         if self._business.start_date:
             business["start_date_utc"] = self._business.start_date.strftime(OUTPUT_DATE_FORMAT)
         if self._business.restoration_expiry_date:
-            formatted_restoration_expiry_date = \
+            business["formatted_restoration_expiry_date"] = \
                 LegislationDatetime.format_as_report_expiry_string(self._business.restoration_expiry_date)
-            business["formatted_restoration_expiry_date"] = formatted_restoration_expiry_date
 
     def _set_addresses(self, business: dict):
         """Set business addresses."""
