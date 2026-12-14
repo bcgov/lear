@@ -24,6 +24,7 @@ from business_common.utils.legislation_datetime import LegislationDatetime
 from legal_api.services.filings.validations.agm_extension import (
     get_agm_extension_eligibility,
     get_original_agm_deadline,
+    set_granted_extension,
 )
 from legal_api.services.filings.validations.validation import validate
 from registry_schemas.example_data import FILING_HEADER
@@ -95,10 +96,10 @@ pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
          {'year': '2023', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2022-10-01',
           'expireDateCurrExt': '2024-08-15', 'totalApprovedExt': 12, 'extensionDuration': 5},
          None, None),
-        ('FAIL_SUBSEQUENT_AGM_MORE_EXT_WRONG_DURATION', '2022-10-01',
+        ('SUCCESS_SUBSEQUENT_AGM_MORE_EXT_FORM_NUMBERS_IGNORED', '2022-10-01',
          {'year': '2023', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2023-06-01',
           'expireDateCurrExt': '2024-05-01', 'totalApprovedExt': 12, 'extensionDuration': 1},
-         HTTPStatus.BAD_REQUEST, 'Fail to grant extension.'),
+         None, None),
     ]
 )
 def test_validate_agm_extension(session, mocker, test_name, founding_date, agm_ext_json, expected_code, message, monkeypatch):
@@ -253,3 +254,43 @@ def test_get_agm_extension_eligibility(session, test_name, agm_ext_json, request
     )
 
     assert get_agm_extension_eligibility(business, agm_ext_json, date.fromisoformat(request_date)) == expected
+
+
+@pytest.mark.parametrize('test_name, founding_date, agm_ext_json, request_date, expected_result, expected_json', [
+    ('FIRST_EXT_REPLACES_FORM_NUMBERS', '2025-01-15',
+     {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False,
+      'totalApprovedExt': 12, 'extensionDuration': 1, 'expireDateApprovedExt': '2020-01-01'},
+     '2026-07-01', True,
+     {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False,
+      'totalApprovedExt': 6, 'extensionDuration': 6, 'expireDateApprovedExt': '2027-01-15'}),
+    ('MORE_EXT_FROM_MONTH_END_ANCHORED', '2020-10-01',
+     {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-11-15',
+      'expireDateCurrExt': '2027-06-30', 'totalApprovedExt': 12, 'extensionDuration': 6,
+      'expireDateApprovedExt': '2027-12-30'},
+     '2027-06-01', True,
+     {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-11-15',
+      'expireDateCurrExt': '2027-06-30', 'totalApprovedExt': 12, 'extensionDuration': 6,
+      'expireDateApprovedExt': '2027-12-31'}),
+    ('FORM_NUMBERS_ABSENT', '2025-01-15',
+     {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False},
+     '2026-07-01', True,
+     {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False,
+      'totalApprovedExt': 6, 'extensionDuration': 6, 'expireDateApprovedExt': '2027-01-15'}),
+    ('EXPIRED_LEAVES_REQUEST_UNTOUCHED', '2025-01-15',
+     {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False,
+      'totalApprovedExt': 6, 'extensionDuration': 6, 'expireDateApprovedExt': '2027-01-15'},
+     '2026-08-01', False,
+     {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False,
+      'totalApprovedExt': 6, 'extensionDuration': 6, 'expireDateApprovedExt': '2027-01-15'}),
+])
+def test_set_granted_extension(session, test_name, founding_date, agm_ext_json, request_date, expected_result,
+                               expected_json):
+    """Assert the extension the rules grant replaces the numbers the form sent."""
+    business = factory_business(
+        identifier='BC1234567', entity_type='BC',
+        founding_date=LegislationDatetime.as_legislation_timezone_from_date_str(founding_date)
+    )
+    agm_extension = copy.deepcopy(agm_ext_json)
+    with patch.object(LegislationDatetime, 'datenow', return_value=date.fromisoformat(request_date)):
+        assert set_granted_extension(business, agm_extension) is expected_result
+    assert agm_extension == expected_json

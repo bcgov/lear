@@ -80,6 +80,7 @@ from legal_api.services.authz import (
 from legal_api.services.draft_rebase import DraftRebaseService
 from legal_api.services.event_publisher import publish_to_queue
 from legal_api.services.filings import validate
+from legal_api.services.filings.validations.agm_extension import set_granted_extension
 from legal_api.services.permissions import PermissionService
 from legal_api.services.request_context import add_account_linking_key_header
 from legal_api.services.utils import get_str
@@ -224,6 +225,8 @@ def saving_filings(body: FilingModel,  # noqa: PLR0911, PLR0912
                 (HTTPStatus.CREATED if (request.method == "POST") else HTTPStatus.ACCEPTED)
     except Exception as err:
         current_app.logger.error(f"Error saving filing for {identifier}: {err!r}")
+
+    ListFilingResource.set_agm_extension_result(business, filing)
 
     if (Filing.FILINGS[filing.filing_type].get("staffApprovalRequired", False)
             and filing.status in [Filing.Status.DRAFT.value, Filing.Status.CHANGE_REQUESTED.value]):
@@ -1227,6 +1230,20 @@ class ListFilingResource:  # pylint: disable=too-many-public-methods
             filing_json_update["filing"]["header"]["futureEffectiveDate"] = effective_date_utc.isoformat()
             filing._filing_json = filing_json_update  # pylint: disable=protected-access;
             filing.effective_date = effective_date
+            filing.save()
+
+    @staticmethod
+    def set_agm_extension_result(business: Business, filing: Filing):
+        """Write the extension the rules grant into a submitted agmExtension filing.
+
+        The api owns extensionDuration, totalApprovedExt and expireDateApprovedExt, so a form that still runs
+        older rules cannot store a different extension than the one the validator allowed.
+        """
+        if filing.filing_type != Filing.FILINGS["agmExtension"]["name"]:
+            return
+        filing_json_update = copy.deepcopy(filing.filing_json)
+        if set_granted_extension(business, filing_json_update["filing"]["agmExtension"]):
+            filing._filing_json = filing_json_update  # pylint: disable=protected-access;
             filing.save()
 
     @staticmethod
