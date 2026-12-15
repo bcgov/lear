@@ -123,6 +123,26 @@ def test_review_json_business_filing(session):
     assert json['legalName'] == business.legal_name
 
 
+def test_review_meta(session):
+    """Assert that data can be kept in the meta property and is only in the json when set."""
+    business = factory_business('BC1234571', entity_type=Business.LegalTypes.COMP.value)
+    meta = {
+        'eligibility': {'eligible': False, 'reasons': ['REQUEST_PERIOD_EXPIRED']},
+        'goodStanding': True
+    }
+    review = Review()
+    review.filing_id = _agm_extension_filing(business).id
+    review.status = ReviewStatus.AWAITING_REVIEW
+    review.meta = meta
+    review.save()
+    review_without_meta = _create_review(_continuation_in_filing())
+
+    assert Review.find_by_id(review.id).meta == meta
+    assert review.json['meta'] == meta
+    assert review_without_meta.meta is None
+    assert 'meta' not in review_without_meta.json
+
+
 def test_get_paginated_reviews_filter_by_filing_type(session):
     """Assert reviews can be filtered by the filing type of the reviewed filing."""
     business = factory_business('BC1234568', entity_type=Business.LegalTypes.COMP.value)
