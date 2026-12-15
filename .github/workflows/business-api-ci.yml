@@ -8,6 +8,9 @@ on:
       - hotfix*
     paths:
       - "legal-api/**"
+      - "python/common/**"
+      - "pyproject.toml"
+      - "uv.lock"
   workflow_dispatch:
 
 defaults:
@@ -21,4 +24,6 @@ jobs:
     with:
       app_name: "business-api"
       working_directory: "./legal-api"
+      docker_context: "."
+      dockerfile: "legal-api/Dockerfile"
       codecov_flag: "business-api"

@@ -4,3 +4,15 @@
 
 # lear
 Legal Entities and Asset Registry
+
+## Python workspace (uv)
+
+`legal-api`, `queue_services/business-filer` and the shared libraries they use under `python/common/` are members of one [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/): the root `pyproject.toml` lists the members, `uv.lock` pins every dependency once, and the services use the shared libraries from source. The other services still use Poetry and their own `poetry.lock` until they are migrated.
+
+- Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then from a member directory: `uv sync` and `uv run pytest`. All members share one virtual environment at `<repo root>/.venv`; `uv sync --all-packages` installs every member.
+- Lint from a member directory (each member has its own ruff config, so not from the repository root): `uv run ruff check` to report, `uv run ruff check --fix` to apply the safe fixes. `make lint` in `legal-api` and `queue_services/business-filer` runs the first.
+- Run a service from its directory, with its `.env` in place: `uv run flask run -p 5000` in `legal-api` (also `make run`), `uv run flask run` in `queue_services/business-filer`. Flask picks the app up from the service's `wsgi.py`.
+- A change to a shared library needs no change in the services that use it: there is nothing to relock.
+- `uv.lock` only changes when a dependency or a member's `version` changes. Run `uv lock` after editing any member's `pyproject.toml`; CI fails on a stale lock.
+- Lock conflicts: take either side and relock. Merging main: `git checkout --theirs uv.lock && uv lock`. Rebasing: `git checkout --ours uv.lock && uv lock`.
+- Images build from the repository root: `docker build -f legal-api/Dockerfile .`

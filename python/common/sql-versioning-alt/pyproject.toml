@@ -17,14 +17,18 @@ dependencies = [
 packages = [{include = "sql_versioning", from = "src"}]
 
 
-[tool.poetry.group.dev.dependencies]
-pytest = "^8.3.3"
-testcontainers = {extras = ["postgres"], version = "^4.9.2"}
-pg8000 = "^1.31.2"
-zimports = "^0.6.1"
-black = "^25.1.0"
-python-dotenv = "^1.0.1"
+[dependency-groups]
+dev = [
+    "pytest (>=8.3.3,<9.0.0)",
+    "testcontainers[postgres] (>=4.9.2,<5.0.0)",
+    "pg8000 (>=1.31.2,<2.0.0)",
+    "zimports (>=0.6.1,<0.7.0)",
+    "black (>=25.1.0,<26.0.0)",
+    "python-dotenv (>=1.0.1,<2.0.0)",
+]
 
+[tool.uv]
+package = true
 
 [build-system]
 requires = ["poetry-core"]

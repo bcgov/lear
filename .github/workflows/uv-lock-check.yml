@@ -1,0 +1,17 @@
+name: uv Lock Check
+
+on:
+  pull_request:
+    paths:
+      - "**/pyproject.toml"
+      - "uv.lock"
+  workflow_dispatch:
+
+jobs:
+  uv-lock-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - name: Check uv.lock matches the workspace manifests
+        run: uv lock --check

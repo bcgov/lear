@@ -9,23 +9,29 @@ dependencies = [
   "flask (>=3.1.0,<4.0.0)",
   "python-dotenv (>=1.1.0,<2.0.0)",
   # BCReg deps
-  "business-model @ git+https://github.com/bcgov/lear.git@main#subdirectory=python/common/business-registry-model",
-  "business-registry-account @ git+https://github.com/bcgov/lear.git@main#subdirectory=python/common/business-registry-account",
-  "business-registry-common @ git+https://github.com/bcgov/lear.git@main#subdirectory=python/common/business-registry-common",
+  "business-model",
+  "business-registry-account",
+  "business-registry-common",
 ]
 
 [tool.poetry]
 packages = [{include = "dissolution_service", from = "src"}]
 
-[tool.poetry.group.test.dependencies]
-datedelta = "^1.4"
-freezegun = "^1.5.1"
-pytest = "^8.3.5"
-pytest-cov = ">=6.0.0,<8.0.0"
-requests-mock = "^1.12.1"
+[dependency-groups]
+test = [
+    "datedelta (>=1.4,<2.0)",
+    "freezegun (>=1.5.1,<2.0.0)",
+    "pytest (>=8.3.5,<9.0.0)",
+    "pytest-cov (>=6.0.0,<8.0.0)",
+    "requests-mock (>=1.12.1,<2.0.0)",
+]
+dev = [
+    {include-group = "test"},
+    "ruff (>=0.11.5,<0.12.0)",
+]
 
-[tool.poetry.group.dev.dependencies]
-ruff = "^0.11.5"
+[tool.uv]
+package = true
 
 [build-system]
 requires = ["poetry-core"]

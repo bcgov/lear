@@ -5,6 +5,7 @@
 
 MKFILE_PATH:=$(abspath $(lastword $(MAKEFILE_LIST)))
 CURRENT_ABS_DIR:=$(patsubst %/,%,$(dir $(MKFILE_PATH)))
+REPO_ROOT:=$(abspath $(CURRENT_ABS_DIR)/..)
 
 PROJECT_NAME:=legal_api
 DOCKER_NAME:=legal-api
@@ -15,8 +16,6 @@ DOCKER_NAME:=legal-api
 setup: install  ## Setup the project
 
 clean: clean-build clean-pyc clean-test ## Clean the project
-	rm -rf venv/
-	rm -rf .venv/
 
 clean-build: ## Clean build files
 	rm -fr build/
@@ -37,32 +36,19 @@ clean-test: ## clean test files
 	rm -f .coverage
 	rm -fr htmlcov/
 
-install: clean ## Install python virtual environment
-	poetry install --all-extras
+install: clean ## Install into the workspace virtual environment (<repo root>/.venv)
+	uv sync
 
 #################################################################################
 # COMMANDS - CI                                                                 #
 #################################################################################
-ci: lint flake8 test ## CI flow
+ci: lint test ## CI flow
 
-pylint: ## Linting with pylint
-	@. venv/bin/activate; \
-	PYLINT_VERSION=$$(pylint --version 2>&1 | grep -oP 'pylint \K(\d+\.\d+)'); \
-	if [ "$$PYLINT_VERSION" \> "3.3" ] || [ "$$PYLINT_VERSION" = "3.3" ]; then \
-		echo ". venv/bin/activate && pylint --rcfile=setup.cfg --load-plugins=pylint_flask --disable=too-many-positional-arguments src/$(PROJECT_NAME)";\
-		pylint --rcfile=setup.cfg --load-plugins=pylint_flask --disable=too-many-positional-arguments src/$(PROJECT_NAME); \
-	else \
-		echo ". venv/bin/activate && pylint --rcfile=setup.cfg --load-plugins=pylint_flask src/$(PROJECT_NAME)";\
-		pylint --rcfile=setup.cfg --load-plugins=pylint_flask src/$(PROJECT_NAME); \
-	fi
-
-flake8: ## Linting with flake8
-	. .venv/bin/activate && flake8 src/$(PROJECT_NAME)
-
-lint: pylint flake8 ## run all lint type scripts
+lint: ## Linting with ruff
+	uv run ruff check
 
 test: ## Unit testing
-	. .venv/bin/activate && pytest
+	uv run pytest
 
 mac-cov: test ## Run the coverage report and display in a browser window (mac)
 	@open -a "Google Chrome" htmlcov/index.html
@@ -93,8 +79,8 @@ TAG_NAME=dev
 cd: build tag
 endif
 
-build: ## Build the docker container
-	docker build . -t $(DOCKER_NAME) \
+build: ## Build the docker container (context is the repository root)
+	docker build $(REPO_ROOT) -t $(DOCKER_NAME) \
 		-f Dockerfile \
 		--platform linux/amd64 \
 		--build-arg VCS_REF=$(shell git rev-parse --short HEAD) \
@@ -119,7 +105,7 @@ build-nc: ## Build the docker container without caching
 # COMMANDS - Local                                                              #
 #################################################################################
 run: ## Run the project in local
-	. .venv/bin/activate && python -m flask run -p 5000
+	uv run python -m flask run -p 5000
 
 #################################################################################
 # Self Documenting Commands                                                     #

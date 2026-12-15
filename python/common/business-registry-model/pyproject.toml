@@ -8,8 +8,8 @@ authors = [
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
-    "sql-versioning @ git+https://github.com/bcgov/lear.git@main#subdirectory=python/common/sql-versioning-alt",
-    "registry-schemas @ git+https://github.com/bcgov/business-schemas.git@2.18.93",
+    "sql-versioning",
+    "registry-schemas",
     "flask-migrate (>=4.1.0,<5.0.0)",
     "pg8000 (>=1.31.2,<2.0.0)",
     "pydantic (>=2.10.6,<3.0.0)",
@@ -28,17 +28,22 @@ packages = [{include = "business_model", from = "src"},
             {include = "business_model_migrations", from = "src"}
            ]
 
-[tool.poetry.group.test.dependencies]
-freezegun = "^1.5.1"
-pytest = "^8.3.5"
-pytest-cov = ">=6.0.0,<8.0.0"
+[dependency-groups]
+test = [
+    "freezegun (>=1.5.1,<2.0.0)",
+    "pytest (>=8.3.5,<9.0.0)",
+    "pytest-cov (>=6.0.0,<8.0.0)",
+]
+dev = [
+    {include-group = "test"},
+    "ruff (>=0.11.5,<0.12.0)",
+    "testcontainers (>=4.10.0,<5.0.0)",
+    "google-cloud-datastore (>=2.21.0,<3.0.0)",
+    "psycopg2-binary (>=2.9.10,<3.0.0)",
+]
 
-
-[tool.poetry.group.dev.dependencies]
-ruff = "^0.11.5"
-testcontainers = "^4.10.0"
-google-cloud-datastore = "^2.21.0"
-psycopg2-binary = "^2.9.10"
+[tool.uv]
+package = true
 
 [build-system]
 requires = ["poetry-core>=2.0.0,<3.0.0"]

@@ -31,31 +31,35 @@ dependencies = [
     "html-sanitizer (==2.4.1)",
     "lxml (>=6.1.1)",
 
-    "business-model @ git+https://github.com/bcgov/lear.git@main#subdirectory=python/common/business-registry-model",
-    "business-registry-account @ git+https://github.com/bcgov/lear.git@main#subdirectory=python/common/business-registry-account",
-    "business-registry-common @ git+https://github.com/bcgov/lear.git@main#subdirectory=python/common/business-registry-common",
-    "business-registry-digital-credentials @ git+https://github.com/bcgov/lear.git@main#subdirectory=python/common/business-registry-digital-credentials",
-    "business-registry-dissolution @ git+https://github.com/bcgov/lear.git@main#subdirectory=python/common/business-registry-dissolution",
-    "cloud-sql-connector @ git+https://github.com/bcgov/sbc-connect-common.git@main#subdirectory=python/cloud-sql-connector",
-    "gcp-queue @ git+https://github.com/bcgov/sbc-connect-common.git@main#subdirectory=python/gcp-queue",
-    "structured-logging @ git+https://github.com/bcgov/sbc-connect-common.git@main#subdirectory=python/structured-logging"
+    "business-model",
+    "business-registry-account",
+    "business-registry-common",
+    "business-registry-digital-credentials",
+    "business-registry-dissolution",
+    "cloud-sql-connector",
+    "gcp-queue",
+    "structured-logging"
 ]
 
 [tool.poetry]
 packages = [{ include = "legal_api", from = "src" }]
 
-[tool.poetry.group.dev.dependencies]
-ruff = "^0.11.4"
-pytest = "^8.3.5"
-pytest-cov = "^7.0.0"
-freezegun = "^1.5.1"
-testcontainers = "^4.10.0"
-google-cloud-datastore = "^2.20.2"
-hypothesis = "^6.131.0"
-pytest-mock = "^3.14.0"
-requests-mock = "^1.12.1"
-pytest-xdist = "^3.8.0"
+[dependency-groups]
+dev = [
+    "ruff (>=0.11.4,<0.12.0)",
+    "pytest (>=8.3.5,<9.0.0)",
+    "pytest-cov (>=7.0.0,<8.0.0)",
+    "freezegun (>=1.5.1,<2.0.0)",
+    "testcontainers (>=4.10.0,<5.0.0)",
+    "google-cloud-datastore (>=2.20.2,<3.0.0)",
+    "hypothesis (>=6.131.0,<7.0.0)",
+    "pytest-mock (>=3.14.0,<4.0.0)",
+    "requests-mock (>=1.12.1,<2.0.0)",
+    "pytest-xdist (>=3.8.0,<4.0.0)",
+]
 
+[tool.uv]
+package = true
 
 [build-system]
 requires = ["poetry-core>=2.0.0,<3.0.0"]

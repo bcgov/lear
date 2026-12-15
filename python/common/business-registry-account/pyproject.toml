@@ -15,13 +15,19 @@ dependencies = [
   "flask-jwt-oidc (>=0.8.0,<1.0.0)"
 ]
 
-[tool.poetry.group.test.dependencies]
-pytest = "^8.3.5"
-pytest-cov = ">=6.0.0,<8.0.0"
-requests-mock = "^1.12.1"
+[dependency-groups]
+test = [
+    "pytest (>=8.3.5,<9.0.0)",
+    "pytest-cov (>=6.0.0,<8.0.0)",
+    "requests-mock (>=1.12.1,<2.0.0)",
+]
+dev = [
+    {include-group = "test"},
+    "ruff (>=0.11.5,<0.12.0)",
+]
 
-[tool.poetry.group.dev.dependencies]
-ruff = "^0.11.5"
+[tool.uv]
+package = true
 
 [tool.poetry]
 packages = [{include = "business_account", from = "src"}]

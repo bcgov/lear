@@ -128,9 +128,13 @@ def tests_filer_put_back_on(app, session):
     
     # assert custodial office addresses
     addresses_version = VersioningProxy.version_class(session(), Address)
-    custodial_office_mailing = session.query(addresses_version).filter(addresses_version.id == mailing_id).one_or_none()
-    assert custodial_office_mailing
-    assert custodial_office_mailing.transaction_id <= filing.transaction_id
+    mailing_created, mailing_deleted = session.query(addresses_version). \
+        filter(addresses_version.id == mailing_id). \
+        order_by(addresses_version.transaction_id). \
+        all()
+    assert mailing_created.end_transaction_id == filing.transaction_id
+    assert mailing_deleted.transaction_id == filing.transaction_id
+    assert mailing_deleted.operation_type == 2  # delete
     
     party_roles = business.party_roles.all()
     assert len(party_roles) == 1
