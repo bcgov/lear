@@ -13,6 +13,7 @@
 # limitations under the License.
 
 """Test-Suite to ensure that the Business Report class is working as expected."""
+from datetime import UTC, datetime
 from http import HTTPStatus
 
 import pytest
@@ -276,4 +277,23 @@ def test_summary_includes_receivers(session, app, jwt, has_receiver, cessation_d
 
         if expected_count > 0:
             assert template_data['receivers'][0]['role'] == 'receiver'
+
+
+def test_set_dates_colin_year_one_founding_date(session, app, jwt):
+    """Assert COLIN year-1 founding dates do not overflow timezone conversion."""
+    identifier = 'CP1234567'
+    request_ctx = app.test_request_context(
+        headers=create_header(jwt, [STAFF_ROLE], identifier)
+    )
+    with request_ctx:
+        business = factory_business(
+            identifier=identifier,
+            founding_date=datetime(1, 1, 1, tzinfo=UTC),
+        )
+        factory_business_mailing_address(business)
+        report = BusinessDocument(business, 'summary')
+        template_data = report._get_template_data()
+
+        assert template_data['formatted_founding_date_time'] == 'Not Available'
+        assert template_data['formatted_founding_date'] == 'Not Available'
 
