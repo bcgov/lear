@@ -230,6 +230,39 @@ def test_get_reviews_by_legal_name(app, session, client, jwt, mocker, query, exp
     assert sorted(review['businessIdentifier'] for review in rv.json.get('reviews')) == expected_identifiers
 
 
+@pytest.mark.parametrize('corps_url, expected_link', [
+    ('https://corps.example.com', 'https://corps.example.com/agm-extension/BC1234567/{filing_id}'),
+    ('https://corps.example.com/', 'https://corps.example.com/agm-extension/BC1234567/{filing_id}'),
+    ('', None),
+])
+def test_get_reviews_review_link(app, session, client, jwt, mocker, corps_url, expected_link):
+    """Assert AGM Extension reviews link to the corps review page only once that ui is configured."""
+    create_reviews(1)
+    agm_review = create_agm_extension_review('BC1234567')
+    expected = expected_link and expected_link.format(filing_id=agm_review.filing_id)
+
+    mock_response_obj = mocker.Mock()
+    mock_response_obj.json.return_value = create_nr_data(1)
+    mocker.patch('legal_api.services.NameXService.query_nr_numbers', return_value=mock_response_obj)
+    mocker.patch.dict(app.config, {'BUSINESS_CORPS_URL': corps_url})
+
+    rv = client.get('/api/v2/admin/reviews?filingType=agmExtension',
+                    headers=create_header(jwt, [STAFF_ROLE], 'user'))
+    assert rv.status_code == HTTPStatus.OK
+    assert rv.json.get('reviews')[0]['reviewLink'] == expected
+
+    rv = client.get(f'/api/v2/admin/reviews/{agm_review.id}',
+                    headers=create_header(jwt, [STAFF_ROLE], 'user'))
+    assert rv.status_code == HTTPStatus.OK
+    assert rv.json['reviewLink'] == expected
+
+    # continuation in reviews are handled in auth-web itself, so they never carry a link
+    rv = client.get('/api/v2/admin/reviews',
+                    headers=create_header(jwt, [STAFF_ROLE], 'user'))
+    assert rv.status_code == HTTPStatus.OK
+    assert rv.json.get('reviews')[0]['reviewLink'] is None
+
+
 def test_get_specific_review_with_valid_user(app, session, client, jwt, mocker):
     """Assert specific review object returned for STAFF role."""
     review = create_review('T1z3a567', 'NR 8798951')

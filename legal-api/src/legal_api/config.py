@@ -46,6 +46,7 @@ class _Config:  # pylint: disable=too-few-public-methods
     AUTH_API_VERSION = os.getenv("AUTH_API_VERSION", "")
     BUSINESS_API_URL = os.getenv("BUSINESS_API_URL", "")
     BUSINESS_API_GW_URL = os.getenv("BUSINESS_API_GW_URL", "")
+    BUSINESS_CORPS_URL = os.getenv("BUSINESS_CORPS_URL", "")  # business corps ui; empty until that ui is deployed
     BUSINESS_API_VERSION_2 = os.getenv("BUSINESS_API_VERSION_2", "")
     NAMEX_API_URL = os.getenv("NAMEX_API_URL", "")
     NAMEX_API_VERSION = os.getenv("NAMEX_API_VERSION", "")
