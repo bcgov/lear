@@ -47,7 +47,13 @@ from business_model.utils.legislation_datetime import LegislationDatetime
 
 # from business_model.services import flags
 from tests import EPOCH_DATETIME, has_expected_date_str_format
-from tests.models import factory_batch, factory_batch_processing, factory_completed_filing, factory_filing, factory_party_role
+from tests.models import (
+    factory_batch,
+    factory_batch_processing,
+    factory_completed_filing,
+    factory_filing,
+    factory_party_role,
+)
 from tests.models import factory_business as factory_business_from_tests
 
 
