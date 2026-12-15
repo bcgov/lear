@@ -14,10 +14,12 @@
 """This module holds the data about review."""
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from enum import auto
 
 from sqlalchemy import func
+from sqlalchemy.dialects.postgresql import JSONB
 
 from business_model.utils.base import BaseEnum
 from business_model.utils.datetime import datetime
@@ -50,6 +52,8 @@ class Review(db.Model):  # pylint: disable=too-many-instance-attributes
                                 db.DateTime(timezone=True),
                                 default=func.now())  # last submission date
     creation_date = db.Column('creation_date', db.DateTime(timezone=True), default=func.now())
+    # arbitrary data related to the review (eg: AGM Extension eligibility when the request was submitted)
+    meta = db.Column('meta', JSONB, nullable=True)
 
     # parent keys
     filing_id = db.Column('filing_id', db.Integer, db.ForeignKey('filings.id'), nullable=False)
@@ -153,7 +157,7 @@ class Review(db.Model):  # pylint: disable=too-many-instance-attributes
             business_identifier = business.identifier
         else:
             business_identifier = self.filing.temp_reg if self.filing else None
-        return {
+        review = {
             'id': self.id,
             'nrNumber': self.nr_number,
             'identifier': self.identifier,
@@ -167,6 +171,9 @@ class Review(db.Model):  # pylint: disable=too-many-instance-attributes
             'legalName': business.legal_name if business else None,
             'results': [result.json for result in self.review_results]
         }
+        if self.meta:
+            review['meta'] = copy.deepcopy(self.meta)
+        return review
 
     @property
     def _business(self):
