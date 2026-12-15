@@ -54,8 +54,6 @@ def get_reviews():
     if nr_numbers:
         nr_expiry_dates = get_expiry_date_for_each_nr(nr_numbers)
         update_reviews(reviews, nr_expiry_dates)
-    for review in reviews:
-        add_review_link(review)
 
     return jsonify(result), HTTPStatus.OK
 
@@ -90,15 +88,6 @@ def update_reviews(reviews, nr_expiry_date):
             match = next((n for n in nr_expiry_date if n["nr"] == nr), None)
             if match:
                 review["nrExpiryDate"] = match["expiry_date"]
-
-
-def add_review_link(review: dict):
-    """Add the link to the staff review page; only AGM Extension has one, in the business corps ui."""
-    link = None
-    if review["filingType"] == Filing.FILINGS["agmExtension"]["name"] and \
-            (corps_url := current_app.config.get("BUSINESS_CORPS_URL")):
-        link = f"{corps_url.rstrip('/')}/agm-extension/{review['businessIdentifier']}/{review['filingId']}"
-    review["reviewLink"] = link
 
 
 def get_mapped_column(submitted_sort_by):
@@ -198,6 +187,5 @@ def get_review(review_id: int):
     identifier = filing.temp_reg or result["businessIdentifier"]
     filing_link = f"{base_url}/{identifier}/filings/{filing.id}"
     result["filingLink"] = filing_link
-    add_review_link(result)
 
     return jsonify(result), HTTPStatus.OK
