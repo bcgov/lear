@@ -300,7 +300,11 @@ def _add_lr_tasks(business: Business, tasks: list, order: int, pending_filings: 
     Liquidation reports can be filed in any order, so every outstanding year is enabled.
     """
     today = LegislationDatetime.as_legislation_timezone(datetime.now(UTC)).date()
+    # a year with a draft or payment-error liquidation report already shows that filing as its own task
+    started_lr_years = business.get_filed_lr_years([Filing.Status.DRAFT.value, Filing.Status.ERROR.value])
     for lr_year in business.get_outstanding_lr_years(today):
+        if lr_year in started_lr_years:
+            continue
         lr_min_date, lr_due_date = business.get_lr_dates(lr_year)
         tasks.append(create_lr_todo(business, lr_year, lr_min_date, lr_due_date, order, not pending_filings))
         order += 1

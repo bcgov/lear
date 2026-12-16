@@ -197,7 +197,7 @@ def _validate(business: Business,  # noqa: PLR0915, PLR0912, PLR0911
                     err = cod_validate(business, filing_json)
                 
                 elif k == Filing.FILINGS["changeOfLiquidators"].get("name"):
-                    err = col_validate(business, filing_json, filing_id)
+                    err = col_validate(business, filing_json)
 
                 elif k == Filing.FILINGS["changeOfName"].get("name"):
                     err = con_validate(business, filing_json)
