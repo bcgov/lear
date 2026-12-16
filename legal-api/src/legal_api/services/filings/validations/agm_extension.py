@@ -24,6 +24,7 @@ from business_common.utils.legislation_datetime import LegislationDatetime
 from business_model.models import Business
 from legal_api.errors import Error
 from legal_api.services import flags
+from legal_api.services.authz import AGM_EXTENSION_STAFF_REVIEW_FEATURE, is_new_feature_enabled
 from legal_api.services.utils import get_bool, get_int, get_str
 
 AGM_EXTENSION_PATH = "/filing/agmExtension"
@@ -155,8 +156,19 @@ def _validate_extension(business: Business, filing: dict) -> list:
         return [{"error": "Expiry date for current extension is required.",
                  "path": f"{AGM_EXTENSION_PATH}/expireDateCurrExt"}]
 
+    if is_new_feature_enabled(AGM_EXTENSION_STAFF_REVIEW_FEATURE):
+        # staff decide on a request that fails the extension rules, so it is not refused here
+        return []
+
     eligibility = get_agm_extension_eligibility(
         business, filing["filing"]["agmExtension"], LegislationDatetime.datenow())
+    return get_eligibility_failures(filing, eligibility)
+
+
+def get_eligibility_failures(filing: dict, eligibility: dict) -> list:
+    """Return the extension rules the request fails, each with its message for the submitter."""
+    is_first_agm = get_bool(filing, f"{AGM_EXTENSION_PATH}/isFirstAgm")
+    has_ext_req_for_agm_year = get_bool(filing, f"{AGM_EXTENSION_PATH}/extReqForAgmYear")
 
     if not eligibility["eligible"]:
         if has_ext_req_for_agm_year:

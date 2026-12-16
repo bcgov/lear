@@ -29,6 +29,7 @@ from legal_api.services.filings.validations.agm_extension import (
 from legal_api.services.filings.validations.validation import validate
 from registry_schemas.example_data import FILING_HEADER
 from tests.unit.models import factory_business
+from tests.unit.services.utils import mock_new_feature
 
 pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
 
@@ -112,7 +113,7 @@ def test_validate_agm_extension(session, mocker, test_name, founding_date, agm_e
     filing['filing']['header']['name'] = 'agmExtension'
     monkeypatch.setattr(
         'legal_api.services.flags.value',
-        lambda flag, default=None: "BC BEN CC ULC C CBEN CCC CUL"  if flag == 'support-agm-extension-entities' else default
+        lambda flag, *args: "BC BEN CC ULC C CBEN CCC CUL" if flag == 'support-agm-extension-entities' else None
     )
     with patch.object(LegislationDatetime, 'now', return_value=LegislationDatetime.as_legislation_timezone_from_date_str('2024-01-01')):
         err = validate(business, filing)
@@ -165,13 +166,55 @@ def test_validate_agm_extension_errors(session, monkeypatch, test_name, founding
     filing['filing']['header']['name'] = 'agmExtension'
     monkeypatch.setattr(
         'legal_api.services.flags.value',
-        lambda flag, default=None: "BC BEN CC ULC C CBEN CCC CUL"  if flag == 'support-agm-extension-entities' else default
+        lambda flag, *args: "BC BEN CC ULC C CBEN CCC CUL" if flag == 'support-agm-extension-entities' else None
     )
     with patch.object(LegislationDatetime, 'now', return_value=LegislationDatetime.as_legislation_timezone_from_date_str('2024-01-01')):
         err = validate(business, filing)
 
     assert err.code == HTTPStatus.BAD_REQUEST
     assert err.msg == expected_msg
+
+
+@pytest.mark.parametrize(
+    'test_name, founding_date, agm_ext_json, expected_msg',
+    [
+        ('ELIGIBLE', '2023-10-01',
+         {'year': '2023', 'isFirstAgm': True, 'extReqForAgmYear': False, 'totalApprovedExt': 6, 'extensionDuration': 6},
+         None),
+        ('TOO_LATE', '2020-10-01', {'year': '2023', 'isFirstAgm': True, 'extReqForAgmYear': False}, None),
+        ('TOO_LATE_AND_EXCEED_LIMIT', '2021-01-01',
+         {'year': '2023', 'isFirstAgm': True, 'extReqForAgmYear': True, 'expireDateCurrExt': '2023-07-01'}, None),
+        ('AGM_YEAR_BEFORE_INCORPORATION', '2023-10-01',
+         {'year': '2022', 'isFirstAgm': True, 'extReqForAgmYear': False, 'totalApprovedExt': 6, 'extensionDuration': 6},
+         [{'error': 'AGM year cannot be earlier than the incorporation year.', 'path': '/filing/agmExtension/year'}]),
+        ('SUBSEQUENT_AGM_NO_PREV_AGM_REF_DATE', '2022-10-01',
+         {'year': '2023', 'isFirstAgm': False, 'extReqForAgmYear': False},
+         [{'error': 'Previous AGM date or a reference date is required.',
+           'path': '/filing/agmExtension/prevAgmRefDate'}]),
+        ('MORE_EXT_NO_EXPIRY_DATE', '2022-10-01',
+         {'year': '2023', 'isFirstAgm': True, 'extReqForAgmYear': True},
+         [{'error': 'Expiry date for current extension is required.',
+           'path': '/filing/agmExtension/expireDateCurrExt'}]),
+    ]
+)
+def test_validate_agm_extension_for_staff_review(session, monkeypatch, test_name, founding_date, agm_ext_json,
+                                                 expected_msg):
+    """Assert a request that fails the extension rules is not refused when staff decide on the requests."""
+    business = factory_business(
+        identifier='BC1234567', entity_type='BC', founding_date=LegislationDatetime.as_legislation_timezone_from_date_str(founding_date)
+    )
+    filing = copy.deepcopy(FILING_HEADER)
+    filing['filing']['agmExtension'] = agm_ext_json
+    filing['filing']['header']['name'] = 'agmExtension'
+    mock_new_feature(monkeypatch, 'agmExtensionStaffReview', True)
+    with patch.object(LegislationDatetime, 'now', return_value=LegislationDatetime.as_legislation_timezone_from_date_str('2024-01-01')):
+        err = validate(business, filing)
+
+    if expected_msg:
+        assert err.code == HTTPStatus.BAD_REQUEST
+        assert err.msg == expected_msg
+    else:
+        assert not err
 
 
 @pytest.mark.parametrize(
