@@ -5,6 +5,7 @@
 
 MKFILE_PATH:=$(abspath $(lastword $(MAKEFILE_LIST)))
 CURRENT_ABS_DIR:=$(patsubst %/,%,$(dir $(MKFILE_PATH)))
+REPO_ROOT:=$(abspath $(CURRENT_ABS_DIR)/../..)
 
 PROJECT_NAME:=business_filer
 DOCKER_NAME:=business-filer
@@ -18,7 +19,6 @@ DOCKER_NAME:=business-filer
 setup: install install-dev ## Setup the project
 
 clean: clean-build clean-pyc clean-test ## Clean the project
-	rm -rf .venv
 
 clean-build: ## Clean build files
 	rm -fr build/
@@ -39,39 +39,40 @@ clean-test: ## clean test files
 	rm -f .coverage
 	rm -fr htmlcov/
 
-install: clean ## Install python virtrual environment
-	poetry install
+install: clean ## Install into the workspace virtual environment (<repo root>/.venv)
+	uv sync
 
 install-dev: ## Install local application
-	poetry install
+	uv sync
 
 #################################################################################
 # COMMANDS - CI                                                                 #
 #################################################################################
 ci: lint test ## CI flow
 
-lint:
-	ruff --config pyproject.toml check --fix
+lint: ## Linting with ruff
+	uv run ruff check
 
 #################################################################################
 # COMMANDS -   Build
 #################################################################################
 
-build: ## Build the docker container
-	docker build . -t $(DOCKER_NAME) \
+build: ## Build the docker container (context is the repository root)
+	docker build $(REPO_ROOT) -t $(DOCKER_NAME) \
+		-f Dockerfile \
 		--platform linux/amd64 \
 		--build-arg VCS_REF=$(shell git rev-parse --short HEAD) \
 		--build-arg BUILD_DATE=$(shell date -u +"%Y-%m-%dT%H:%M:%SZ")
 
 build-nc: ## Build the docker container without caching
-	docker build --no-cache -t $(DOCKER_NAME) .
+	docker build --no-cache -t $(DOCKER_NAME) -f Dockerfile $(REPO_ROOT)
 
 #################################################################################
 # COMMANDS - Local                                                              #
 #################################################################################
 
 run: ## Run the project in local
-	poetry run flask
+	uv run flask
 
 #################################################################################
 # Self Documenting Commands                                                     #

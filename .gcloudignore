@@ -1,0 +1,13 @@
+# Cloud Build source upload for the uv workspace services (gcloud builds submit from the repository root)
+.git
+.gitignore
+#!include:.gitignore
+
+# not workspace members
+/colin-api
+/data-tool
+/docs
+/jobs
+/oracle
+/support
+/tests

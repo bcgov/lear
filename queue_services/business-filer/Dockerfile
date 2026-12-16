@@ -1,6 +1,18 @@
 # Multi-stage Dockerfile (same pattern as doc-api / search-api / bor-api)
-#   - builder: installs the main poetry deps into /code/.venv
+# Build from the repository root (uv workspace): docker build -f queue_services/business-filer/Dockerfile .
+#   - manifests: the workspace pyproject.toml files + uv.lock, so the dependency layer only rebuilds when they change
+#   - builder: installs the locked main deps, the shared libs and the service into /code/.venv
 #   - runtime (DEFAULT, last stage): distroless image for the service
+
+FROM python:3.13-slim-trixie AS manifests
+
+WORKDIR /src
+
+COPY . .
+
+RUN mkdir /manifests \
+  && find . -name pyproject.toml -exec cp --parents {} /manifests \; \
+  && cp uv.lock /manifests/
 
 FROM python:3.13-slim-trixie AS builder
 
@@ -19,48 +31,44 @@ ENV PYTHONFAULTHANDLER=1 \
   PYTHONUNBUFFERED=1 \
   PYTHONHASHSEED=random \
   PYTHONDONTWRITEBYTECODE=1 \
-  # pip:
-  PIP_NO_CACHE_DIR=1 \
-  PIP_DISABLE_PIP_VERSION_CHECK=1 \
-  PIP_DEFAULT_TIMEOUT=100 \
-  PIP_ROOT_USER_ACTION=ignore \
-  # poetry (install into /code/.venv so it can be copied into the runtime stage):
-  POETRY_VERSION=2.1.1 \
-  POETRY_NO_INTERACTION=1 \
-  POETRY_VIRTUALENVS_CREATE=true \
-  POETRY_VIRTUALENVS_IN_PROJECT=true \
-  POETRY_CACHE_DIR='/var/cache/pypoetry' \
-  POETRY_HOME='/usr/local' \
-  POETRY_INSTALLER_PARALLEL=false
+  # uv (install into /code/.venv so it can be copied into the runtime stage):
+  UV_PROJECT_ENVIRONMENT=/code/.venv \
+  UV_CACHE_DIR='/var/cache/uv' \
+  UV_LINK_MODE=copy \
+  UV_PYTHON_DOWNLOADS=never
 
 SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
+
+COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /usr/local/bin/uv
 
 # git is needed for the git dependencies.
 RUN apt-get update && apt-get upgrade -y \
   && apt-get install --no-install-recommends -y \
     build-essential \
     ca-certificates \
-    curl \
     git \
-  && curl -sSL 'https://install.python-poetry.org' | python - \
-  && poetry --version \
   # Cleaning cache:
   && apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false \
   && apt-get clean -y && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /code
+WORKDIR /workspace
 
-# Copy only requirements, to cache them in docker layer
-COPY ./poetry.lock ./pyproject.toml ./README.md /code/
-COPY ./src /code/src
+# Third-party deps only, keyed on the manifests, to cache them in docker layer
+COPY --from=manifests /manifests/ ./
 
-RUN --mount=type=cache,target="$POETRY_CACHE_DIR" \
-  poetry install --only main --no-interaction --no-ansi # NOSONAR
+RUN --mount=type=cache,target="$UV_CACHE_DIR" \
+  uv sync --frozen --no-dev --no-install-workspace --package business-filer # NOSONAR
 
-COPY . /code
+COPY ./python/common ./python/common
+COPY ./queue_services/business-filer ./queue_services/business-filer
+
+# Shared libs and the service, installed as wheels
+RUN --mount=type=cache,target="$UV_CACHE_DIR" \
+  uv sync --frozen --no-dev --no-editable --package business-filer # NOSONAR
 
 # Chown to UID/GID 65532, the 'nonroot' user baked into the distroless runtime image.
-RUN chown -R 65532:65532 /code
+RUN cp -a ./queue_services/business-filer/. /code/ \
+  && chown -R 65532:65532 /code
 
 # ---------------------------------------------------------------------------
 # TARGET: runtime  (DEFAULT, last stage)

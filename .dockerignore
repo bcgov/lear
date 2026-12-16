@@ -1,0 +1,34 @@
+# Build context for the uv workspace images: docker build -f <service>/Dockerfile .
+.git
+.github
+**/.venv
+**/venv
+**/node_modules
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+**/.hypothesis
+**/htmlcov
+**/coverage.xml
+**/.coverage
+**/.env*
+**/.python-version
+**/.devcontainer
+**/.vscode
+**/.history
+**/tests
+**/devops
+**/Dockerfile*
+**/.dockerignore
+**/Makefile
+
+# not workspace members
+colin-api
+data-tool
+docs
+jobs
+oracle
+support
+python/common/document-record-service
+python/common/sql-versioning

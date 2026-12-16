@@ -1,0 +1,30 @@
+# uv workspace root: one uv.lock and one .venv for every member below.
+# Members are listed explicitly; services still on Poetry are added as they migrate.
+
+[tool.uv]
+required-version = ">=0.13"
+
+[tool.uv.workspace]
+members = [
+    "python/common/business-registry-account",
+    "python/common/business-registry-common",
+    "python/common/business-registry-digital-credentials",
+    "python/common/business-registry-dissolution",
+    "python/common/business-registry-model",
+    "python/common/sql-versioning-alt",
+    "legal-api",
+    "queue_services/business-filer",
+]
+
+# Inherited by every member, so each shared dependency is pinned once.
+[tool.uv.sources]
+business-model = { workspace = true }
+business-registry-account = { workspace = true }
+business-registry-common = { workspace = true }
+business-registry-digital-credentials = { workspace = true }
+business-registry-dissolution = { workspace = true }
+sql-versioning = { workspace = true }
+registry-schemas = { git = "https://github.com/bcgov/business-schemas.git", tag = "2.18.93" }
+cloud-sql-connector = { git = "https://github.com/bcgov/sbc-connect-common.git", subdirectory = "python/cloud-sql-connector", branch = "main" }
+gcp-queue = { git = "https://github.com/bcgov/sbc-connect-common.git", subdirectory = "python/gcp-queue", branch = "main" }
+structured-logging = { git = "https://github.com/bcgov/sbc-connect-common.git", subdirectory = "python/structured-logging", branch = "main" }

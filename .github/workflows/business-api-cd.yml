@@ -8,6 +8,7 @@ on:
      - hotfix*
    paths:
      - "legal-api/**"
+     - "python/common/**"
   workflow_dispatch:
     inputs:
       target:
@@ -37,6 +38,7 @@ jobs:
       target: ${{ inputs.target }}
       app_name: "business-api"
       working_directory: "./legal-api"
+      build_context: "."
       redeploy: ${{ inputs.redeploy }}
     secrets:
       WORKLOAD_IDENTIFY_POOLS_PROVIDER: ${{ secrets.WORKLOAD_IDENTIFY_POOLS_PROVIDER }}
