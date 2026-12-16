@@ -24,7 +24,7 @@ business-registry-common = { workspace = true }
 business-registry-digital-credentials = { workspace = true }
 business-registry-dissolution = { workspace = true }
 sql-versioning = { workspace = true }
-registry-schemas = { git = "https://github.com/bcgov/business-schemas.git", tag = "2.18.92" }
+registry-schemas = { git = "https://github.com/bcgov/business-schemas.git", tag = "2.18.93" }
 cloud-sql-connector = { git = "https://github.com/bcgov/sbc-connect-common.git", subdirectory = "python/cloud-sql-connector", branch = "main" }
 gcp-queue = { git = "https://github.com/bcgov/sbc-connect-common.git", subdirectory = "python/gcp-queue", branch = "main" }
 structured-logging = { git = "https://github.com/bcgov/sbc-connect-common.git", subdirectory = "python/structured-logging", branch = "main" }

@@ -303,7 +303,7 @@ requires-dist = [
     { name = "pycountry", specifier = ">=24.6.1,<25.0.0" },
     { name = "pydantic", specifier = ">=2.10.6,<3.0.0" },
     { name = "pytz", specifier = ">=2026.2,<2027.0" },
-    { name = "registry-schemas", git = "https://github.com/bcgov/business-schemas.git?tag=2.18.92" },
+    { name = "registry-schemas", git = "https://github.com/bcgov/business-schemas.git?tag=2.18.93" },
     { name = "sql-versioning", editable = "python/common/sql-versioning-alt" },
 ]
 
@@ -1339,7 +1339,7 @@ wheels = [
 
 [[package]]
 name = "legal-api"
-version = "3.1.93"
+version = "3.1.94"
 source = { editable = "legal-api" }
 dependencies = [
     { name = "business-model" },
@@ -2025,8 +2025,8 @@ wheels = [
 
 [[package]]
 name = "registry-schemas"
-version = "2.18.92"
-source = { git = "https://github.com/bcgov/business-schemas.git?tag=2.18.92#8e6cba41277249a7783c7c5a0dbbdbd2dc766bc4" }
+version = "2.18.93"
+source = { git = "https://github.com/bcgov/business-schemas.git?tag=2.18.93#9256852de9cd43904880af4c490c4caa6c029315" }
 dependencies = [
     { name = "flask" },
     { name = "jsonschema", extra = ["format"] },
