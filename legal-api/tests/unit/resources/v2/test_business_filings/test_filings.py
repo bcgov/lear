@@ -2383,7 +2383,7 @@ def _create_agm_extension_request(identifier: str, founded_years_ago: int, agm_e
          {'eligible': True, 'reasons': [], 'extensionDuration': 6, 'totalApprovedExt': 6}, []),
         ('TOO_LATE', False, 3, {},
          {'eligible': False, 'reasons': ['REQUEST_PERIOD_EXPIRED']},
-         [{'warning': 'Allotted period to request extension has expired.',
+         [{'error': 'Allotted period to request extension has expired.',
            'path': '/filing/agmExtension/isFirstAgm'}]),
         ('FORM_NUMBERS_REPLACED', False, 1,
          {'totalApprovedExt': 12, 'extensionDuration': 1, 'expireDateApprovedExt': '2020-01-01'},

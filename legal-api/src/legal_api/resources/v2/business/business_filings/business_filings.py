@@ -1440,8 +1440,7 @@ class ListFilingResource:  # pylint: disable=too-many-public-methods
         submission_date = datetime.utcnow()
         eligibility = get_agm_extension_eligibility(
             business, filing.filing_json["filing"]["agmExtension"], LegislationDatetime.datenow())
-        warnings = [{"warning": failure.pop("error"), **failure}
-                    for failure in get_eligibility_failures(filing.filing_json, eligibility)]
+        warnings = get_eligibility_failures(filing.filing_json, eligibility)
 
         review = Review()
         review.filing_id = filing.id
@@ -1494,12 +1493,12 @@ class ListFilingResource:  # pylint: disable=too-many-public-methods
         try:
             contact_info = requests.get(
                 f'{current_app.config.get("AUTH_SVC_URL")}/entities/{identifier}',
-                headers={"Accept": "application/json", "Authorization": f"Bearer {AccountService.get_bearer_token()}"},
+                headers={"Authorization": f"Bearer {AccountService.get_bearer_token()}"},
                 timeout=20.0
             )
             contacts = contact_info.json().get("contacts")
-        except exceptions.RequestException as err:
-            current_app.logger.error(f"Unable to get the contact of {identifier} from auth: {err!r}")
+        except exceptions.RequestException:
+            current_app.logger.exception(f"Unable to get the contact of {identifier} from auth")
             return None
 
         return contacts[0].get("email") if contacts else None
