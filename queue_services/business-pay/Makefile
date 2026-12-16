@@ -101,15 +101,15 @@ TAG_NAME=dev
 cd: build tag
 endif
 
-build: ## Build the docker container
-	docker build . -t $(DOCKER_NAME) \
+build: ## Build the docker container (context is the repository root)
+	docker build ../.. -f Dockerfile -t $(DOCKER_NAME) \
 	    --platform linux/amd64 \
 		--build-arg APP_ENV=production \
 		--build-arg VCS_REF=$(shell git rev-parse --short HEAD) \
 		--build-arg BUILD_DATE=$(shell date -u +"%Y-%m-%dT%H:%M:%SZ") \
 
 build-nc: ## Build the docker container without caching
-	docker build --no-cache -t $(DOCKER_NAME) .
+	docker build --no-cache -t $(DOCKER_NAME) -f Dockerfile ../..
 
 REGISTRY_IMAGE=$(OPENSHIFT_DOCKER_REGISTRY)/$(OPENSHIFT_REPOSITORY)-tools/$(DOCKER_NAME)
 push: #build ## Push the docker container to the registry & tag latest

@@ -9,8 +9,8 @@ DOCKER_NAME:=business-digital-credentials
 #################################################################################
 .PHONY: build
 
-build: ## Build the docker container
-	docker build . -t $(DOCKER_NAME) \
+build: ## Build the docker container (context is the repository root)
+	docker build ../.. -f Dockerfile -t $(DOCKER_NAME) \
 	    --platform linux/amd64 \
 	    --build-arg VCS_REF=$(shell git rev-parse --short HEAD) \
 	    --build-arg BUILD_DATE=$(shell date -u +"%Y-%m-%dT%H:%M:%SZ")
@@ -53,13 +53,13 @@ run: ## Run the project in local
         business-digital-credentials
 
 test: ## Unit testing
-	poetry run pytest --cov-report=xml --cov-report=html --cov-report=term-missing
+	uv run pytest --cov-report=xml --cov-report=html --cov-report=term-missing
 
 coverage-check:
-	poetry run pytest --cov=src --cov-fail-under=85
+	uv run pytest --cov=src --cov-fail-under=85
 
 lint: ## Linting
-	poetry run ruff check
+	uv run ruff check
 
 #################################################################################
 # Self Documenting Commands                                                     #
