@@ -32,8 +32,7 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 #
-"""This Module processes simple cloud event messages for possible filing payments.
-"""
+"""This Module processes simple cloud event messages for possible filing payments."""
 import re
 import traceback
 import uuid
