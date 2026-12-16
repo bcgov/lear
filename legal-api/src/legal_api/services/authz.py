@@ -59,6 +59,7 @@ DRAFT_REBASE_CHECKS_FEATURE = "draftRebaseChecks"  # a value inside the enable-n
 MIGRATED_COURT_ORDER_FEATURE = "migratedCourtOrder"  # a value inside the enable-new-feature flag
 ACCOUNT_SCOPED_AUTH_FEATURE = "authV2AccountId"  # a value inside the enable-new-feature flag
 USER_ROLES_FEATURE = "authV2UserRoles"  # a value inside the enable-new-feature flag
+AGM_EXTENSION_STAFF_REVIEW_FEATURE = "agmExtensionStaffReview"  # a value inside the enable-new-feature flag
 
 # roles authorized() passes before any auth api call
 ROLES_AUTHORIZED_BY_ROLE = [STAFF_ROLE, SYSTEM_ROLE, COLIN_SVC_ROLE, MAXIMUS_STAFF_ROLE, SBC_STAFF_ROLE,
