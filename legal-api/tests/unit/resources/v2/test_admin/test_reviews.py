@@ -527,14 +527,16 @@ def test_approve_agm_extension_by_request_day(session, client, jwt, mocker, requ
         assert filing.filing_json == held_request
 
 
-@pytest.mark.parametrize('test_name, founded_years_ago, in_good_standing, months_past_deadline, expected_months', [
-    ('SHORTER_THAN_THE_RULES_GRANT', 1, True, 3, 3),
-    ('LONGER_THAN_THE_RULES_GRANT', 1, True, 9, 9),
-    ('TOO_LATE', 2, True, 8, 8),
-    ('NOT_IN_GOOD_STANDING', 1, False, 6, 6),
+@pytest.mark.parametrize('test_name, founded_years_ago, in_good_standing, past_deadline, expected_months', [
+    ('SHORTER_THAN_THE_RULES_GRANT', 1, True, {'months': 3}, 3),
+    ('LONGER_THAN_THE_RULES_GRANT', 1, True, {'months': 9}, 9),
+    ('LESS_THAN_A_MONTH', 1, True, {'days': 14}, 1),
+    ('PART_OF_A_MONTH', 1, True, {'months': 2, 'days': 14}, 3),
+    ('TOO_LATE', 2, True, {'months': 8}, 8),
+    ('NOT_IN_GOOD_STANDING', 1, False, {'months': 6}, 6),
 ])
 def test_approve_agm_extension_to_a_date(session, client, jwt, mocker, requests_mock, monkeypatch, mock_bearer_token,
-                                         test_name, founded_years_ago, in_good_standing, months_past_deadline,
+                                         test_name, founded_years_ago, in_good_standing, past_deadline,
                                          expected_months):
     """Assert that staff can approve an AGM Extension request to the date they pick, whatever the rules grant."""
     identifier = 'BC1234567'
@@ -543,7 +545,7 @@ def test_approve_agm_extension_to_a_date(session, client, jwt, mocker, requests_
     if not in_good_standing:
         business.last_ar_date = datetime.now(UTC) - datedelta.datedelta(years=2)
         business.save()
-    extension_date = first_agm_deadline(founded_years_ago) + datedelta.datedelta(months=months_past_deadline)
+    extension_date = first_agm_deadline(founded_years_ago) + datedelta.datedelta(**past_deadline)
     mock_publish = mocker.patch('legal_api.resources.v2.admin.reviews.publish_to_queue', return_value=None)
 
     rv = client.post(f'/api/v2/admin/reviews/{review.id}',
@@ -556,6 +558,7 @@ def test_approve_agm_extension_to_a_date(session, client, jwt, mocker, requests_
     assert filing.status == Filing.Status.PAID.value
     agm_extension = filing.filing_json['filing']['agmExtension']
     assert agm_extension['expireDateApprovedExt'] == extension_date.isoformat()
+    # a part of a month counts as a whole month
     assert agm_extension['extensionDuration'] == expected_months
     assert agm_extension['totalApprovedExt'] == expected_months
     assert [call.kwargs for call in mock_publish.call_args_list] == [

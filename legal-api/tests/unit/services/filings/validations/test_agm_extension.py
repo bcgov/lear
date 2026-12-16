@@ -363,26 +363,33 @@ def test_get_current_agm_deadline(session, test_name, agm_ext_json, expected):
     'test_name, agm_ext_json, expire_date, expected_duration, expected_total',
     [
         ('FIRST_EXT_WHOLE_MONTHS', {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False}, '2027-06-05', 6, 6),
-        ('FIRST_EXT_PART_MONTH', {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False}, '2027-03-20', 3, 3),
+        ('FIRST_EXT_PART_MONTH', {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False}, '2027-03-20', 4, 4),
         ('FIRST_EXT_LESS_THAN_A_MONTH',
-         {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False}, '2026-12-20', 0, 0),
+         {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False}, '2026-12-20', 1, 1),
+        ('FIRST_EXT_ONE_DAY', {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False}, '2026-12-06', 1, 1),
         ('FIRST_EXT_PAST_12_MONTHS', {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False}, '2028-02-05', 14, 14),
         ('MORE_EXT',
          {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-06-01',
           'expireDateCurrExt': '2027-03-01'}, '2027-09-01', 6, 12),
+        ('MORE_EXT_LESS_THAN_A_MONTH',
+         {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-06-01',
+          'expireDateCurrExt': '2027-03-01'}, '2027-03-15', 1, 7),
         ('MORE_EXT_FROM_MONTH_END',
          {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-11-15',
           'expireDateCurrExt': '2027-06-30'}, '2027-12-31', 6, 12),
         ('MORE_EXT_FROM_PART_MONTH',
          {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-06-01',
           'expireDateCurrExt': '2026-11-11'}, '2027-05-11', 6, 8),
+        ('MORE_EXT_FROM_PART_MONTH_LESS_THAN_A_MONTH',
+         {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-06-01',
+          'expireDateCurrExt': '2026-11-11'}, '2026-11-25', 1, 3),
         ('MORE_EXT_AFTER_THE_MAXIMUM',
          {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-06-01',
-          'expireDateCurrExt': '2027-09-01'}, '2027-11-15', 2, 14),
+          'expireDateCurrExt': '2027-09-01'}, '2027-11-15', 3, 15),
     ]
 )
 def test_get_extension_to_date(session, test_name, agm_ext_json, expire_date, expected_duration, expected_total):
-    """Assert the extension that ends on a given date is counted in whole months from the original deadline."""
+    """Assert the extension that ends on a given date counts a part of a month as a whole month."""
     business = factory_business(
         identifier='BC1234567', entity_type='BC', founding_date=datetime(2025, 6, 5, 19, tzinfo=UTC)
     )
