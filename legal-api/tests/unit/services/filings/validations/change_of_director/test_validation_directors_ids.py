@@ -38,7 +38,8 @@ APPOINTMENT_DATE = (datetime.utcnow() - datedelta.datedelta(years=5)).date().iso
 
 ID_REQUIRED = 'Director id is required for an existing director.'
 ID_NOT_INTEGER = 'Director id must be an integer.'
-ID_NOT_ACTIVE = 'Director id does not match an active director of this business.'
+ID_NOT_ACTIVE = 'Director id does not match a director active on the effective date.'
+ALREADY_CEASED = 'Director is already ceased and the cessation date cannot be changed.'
 
 
 def _setup_business() -> Business:
@@ -142,3 +143,48 @@ def test_validate_cod_director_ids_skipped_for_colin_source(session):
         print(err.msg)
 
     assert err is None
+
+
+@pytest.mark.parametrize(
+    'test_name, actions, id_case, expected_error, error_field',
+    [
+        ('edit a director ceased after the effective date', ['addressChanged'], 'future ceased', None, None),
+        ('cease a director ceased after the effective date', ['ceased'], 'future ceased', ALREADY_CEASED,
+         'cessationDate'),
+        ('edit a director ceased before the effective date', ['addressChanged'], 'past ceased', ID_NOT_ACTIVE,
+         'officer/id'),
+        ('edit a director appointed after the effective date', ['addressChanged'], 'later appointed', ID_NOT_ACTIVE,
+         'officer/id'),
+    ]
+)
+def test_validate_cod_director_ids_back_dated(session, test_name, actions, id_case, expected_error, error_field):
+    """Assert a back-dated filing may edit, but not cease again, a director ceased after its effective date."""
+    business = _setup_business()
+    effective = datetime.utcnow() - datedelta.YEAR
+    one_month_ago = (datetime.utcnow() - datedelta.MONTH).date().isoformat()
+    two_years_ago = (datetime.utcnow() - datedelta.datedelta(years=2)).date().isoformat()
+    party_id = {
+        'future ceased': add_director(business, APPOINTMENT_DATE, one_month_ago),
+        'past ceased': add_director(business, APPOINTMENT_DATE, two_years_ago),
+        'later appointed': add_director(business, one_month_ago)
+    }[id_case]
+    cessation_date = None
+    if 'ceased' in actions:
+        cessation_date = LegislationDatetime.as_legislation_timezone(effective).date().isoformat()
+
+    filing = build_cod_filing(business.identifier,
+                              {'directors': [_director(actions, party_id, cessation_date)]},
+                              now=effective)
+
+    err = validate(business, filing)
+    if err:
+        print(err.msg)
+
+    if expected_error:
+        assert err.code == HTTPStatus.BAD_REQUEST
+        assert lists_are_equal(err.msg, [{
+            'error': expected_error,
+            'path': f'/filing/changeOfDirectors/directors/0/{error_field}'
+        }])
+    else:
+        assert err is None

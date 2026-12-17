@@ -23,6 +23,9 @@ and new draft rows have no id yet; the other sections match by natural keys only
 from datetime import date, datetime
 from typing import Final
 
+from sqlalchemy import Date, cast, or_
+
+from business_common.utils.legislation_datetime import LegislationDatetime
 from business_model.models import Alias, Business, CourtOrder, Filing, PartyRole, Resolution, db
 from business_model.models.db import Transaction
 from legal_api.core.utils import diff_dict, diff_list
@@ -698,9 +701,14 @@ class DraftRebaseService:
             if filing_type in ("changeOfDirectors", "reviewImportedData"):
                 # these filers only accept active directors and raise on anything else;
                 # the other filers dereference by Party.find_by_id, which works on ceased parties
-                party_query = party_query \
-                    .filter(PartyRole.role == PartyRole.RoleTypes.DIRECTOR.value) \
-                    .filter(PartyRole.cessation_date.is_(None))
+                party_query = party_query.filter(PartyRole.role == PartyRole.RoleTypes.DIRECTOR.value)
+                if filing_type == "changeOfDirectors":
+                    # a back-dated changeOfDirectors may edit a director ceased after its effective date
+                    as_of = _effective_date_leg(filing_json)
+                    party_query = party_query.filter(or_(PartyRole.cessation_date.is_(None),
+                                                         cast(PartyRole.cessation_date, Date) > as_of))
+                else:
+                    party_query = party_query.filter(PartyRole.cessation_date.is_(None))
             live_ids = {row.party_id for row in party_query.distinct().all()}
             stale["parties"] = sorted(party_ids - live_ids)
         if alias_ids:
@@ -864,6 +872,15 @@ class DraftRebaseService:
         resolution_ids = _embedded_row_ids((filing_body.get("shareStructure") or {}).get("resolutionDates"))
         court_order_ids = _embedded_row_ids(filing_body.get("courtOrders")) if filing_type == "correction" else set()
         return party_ids, alias_ids, resolution_ids, court_order_ids
+
+
+def _effective_date_leg(filing_json: dict) -> date:
+    """Return the filing's header effective date as a legislation date, today when missing or invalid."""
+    try:
+        effective = datetime.fromisoformat(filing_json["filing"]["header"]["effectiveDate"])
+    except (KeyError, TypeError, ValueError):
+        return LegislationDatetime.datenow()
+    return LegislationDatetime.as_legislation_timezone(effective).date()
 
 
 def _int_or_none(value):

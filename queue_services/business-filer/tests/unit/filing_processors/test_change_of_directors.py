@@ -318,3 +318,54 @@ def test_legacy_directors_empty_actions_noop(app, session, business, filing_fact
     assert len(directors) == 1
     assert directors[0].party.first_name == 'CAROL'
     assert directors[0].party.delivery_address.street == 'Old Street'
+
+
+def _ceased_director(session, business: Business, cessation_date: datetime) -> Party:
+    party = Party(first_name='PETER', last_name='GRIFFIN')
+    party.save()
+    PartyRole(
+        role=PartyRole.RoleTypes.DIRECTOR.value,
+        appointment_date=datetime(2020, 1, 1),
+        cessation_date=cessation_date,
+        party_id=party.id,
+        business_id=business.id
+    ).save()
+    session.commit()
+    return party
+
+
+def test_back_dated_edit_keeps_cessation_of_director_ceased_after_effective_date(app, session, business,
+                                                                                 filing_factory):
+    """Assert a back-dated filing edits a director ceased after its effective date and keeps that cessation."""
+    cessation_date = datetime(2023, 12, 1, tzinfo=timezone.utc)
+    party = _ceased_director(session, business, cessation_date)
+    payload = {'relationships': [
+        _relationship('Pete', 'Griffin', identifier=party.id, actions=['NAME_CHANGED'])
+    ]}
+
+    _process(session, business, filing_factory, payload)
+
+    role = next(role for role in PartyRole.get_parties_by_role(business.id, PartyRole.RoleTypes.DIRECTOR.value)
+                if role.party_id == party.id)
+    assert role.party.first_name == 'PETE'
+    assert role.cessation_date.date() == cessation_date.date()
+    assert _active_directors(business.id) == []
+
+
+def test_director_ceased_before_effective_date_raises(app, session, business, filing_factory):
+    """Assert a director ceased on or before the effective date is not an active director for the filing."""
+    party = _ceased_director(session, business, datetime(2023, 1, 1, tzinfo=timezone.utc))
+    payload = {'directors': [
+        {
+            'officer': {'firstName': 'Pete', 'lastName': 'Griffin', 'id': party.id},
+            'deliveryAddress': copy.deepcopy(DELIVERY_ADDRESS),
+            'mailingAddress': copy.deepcopy(MAILING_ADDRESS),
+            'appointmentDate': '2020-01-01',
+            'cessationDate': None,
+            'actions': ['nameChanged']
+        }
+    ]}
+    filing_rec = filing_factory(payload)
+
+    with pytest.raises(QueueException):
+        change_of_directors.process(business, filing_rec, FilingMeta(application_date=effective_date))

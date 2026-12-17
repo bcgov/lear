@@ -33,10 +33,11 @@
 # POSSIBILITY OF SUCH DAMAGE.
 """File processing rules and actions for the change of directors."""
 import copy
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from business_common.utils.relationship_director import relationship_to_director
 from business_model.models import Business, Filing, PartyRole
+from business_model.utils.legislation_datetime import LegislationDatetime
 from flask import current_app
 
 from business_filer.exceptions import QueueException
@@ -71,8 +72,17 @@ def _update_director_using_name(director: dict, business_id: int):
             update_director(director=current_director, new_info=director)
             break    
 
-def _update_director_using_party_id(director: dict, business_id: int):
-    """Update director information based on party ID matching."""
+def _is_active_on(director_role: PartyRole, effective_date: date) -> bool:
+    """Return True if the director role has not ceased on or before the given date."""
+    return director_role.cessation_date is None or director_role.cessation_date.date() > effective_date
+
+
+def _update_director_using_party_id(director: dict, business_id: int, effective_date: date):
+    """Update director information based on party ID matching.
+
+    The director must be active on the filing's effective date. A back-dated filing may edit a director
+    ceased after that date; the existing cessation date stays as it is.
+    """
     # id may arrive as an int or a numeric string
     party_id = _str_to_int(director["officer"].get("id"))
     if not party_id:
@@ -81,8 +91,11 @@ def _update_director_using_party_id(director: dict, business_id: int):
 
     matched = False
     for current_director in PartyRole.get_parties_by_role(business_id, PartyRole.RoleTypes.DIRECTOR.value):
-        if current_director.party_id == party_id and current_director.cessation_date is None:
+        if current_director.party_id == party_id and _is_active_on(current_director, effective_date):
+            cessation_date = current_director.cessation_date
             update_director(director=current_director, new_info=director)
+            if cessation_date is not None:
+                current_director.cessation_date = cessation_date
             matched = True
             break
 
@@ -101,6 +114,7 @@ def process(business: Business, filing_rec: Filing, filing_meta: FilingMeta):  #
         return
 
     business.last_cod_date = filing_meta.application_date
+    effective_date = LegislationDatetime.as_legislation_timezone(filing_meta.application_date).date()
     colin_director_names = []
     new_directors = []
 
@@ -146,7 +160,8 @@ def process(business: Business, filing_rec: Filing, filing_meta: FilingMeta):  #
                 _update_director_using_name(director=director, business_id=business.id)
             else:
                 # Lear path: match by party ID instead of name
-                _update_director_using_party_id(director=director, business_id=business.id)
+                _update_director_using_party_id(director=director, business_id=business.id,
+                                                effective_date=effective_date)
 
     for director in new_directors:
         # add new diretor party role to the business
