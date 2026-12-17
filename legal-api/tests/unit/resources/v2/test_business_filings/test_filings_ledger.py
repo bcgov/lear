@@ -24,7 +24,16 @@ from typing import Tuple
 import datedelta
 import pytest
 
-from business_model.models import Business, Comment, CourtOrder, Filing as FilingStorage, UserRoles
+from business_model.models import (
+    Business,
+    Comment,
+    CourtOrder,
+    Filing as FilingStorage,
+    Review,
+    ReviewResult,
+    ReviewStatus,
+    UserRoles,
+)
 from legal_api.core import Filing, FILINGS
 from legal_api.services.authz import STAFF_ROLE
 from registry_schemas.example_data import (
@@ -226,6 +235,79 @@ def test_get_all_business_filings_permitted_statuses(app, session, client, jwt, 
 
     # validate
     assert len(rv.json.get('filings')) == expected    
+
+
+@pytest.mark.parametrize('test_name, filing_name, filing_status, expected', [
+    ('agmExtension-AwaitingReview', 'agmExtension', Filing.Status.AWAITING_REVIEW.value, 1),
+    ('agmExtension-Approved', 'agmExtension', Filing.Status.APPROVED.value, 1),
+    ('agmExtension-Rejected', 'agmExtension', Filing.Status.REJECTED.value, 1),
+    ('agmExtension-Draft', 'agmExtension', Filing.Status.DRAFT.value, 0),
+    ('agmExtension-Pending', 'agmExtension', Filing.Status.PENDING.value, 0),
+    ('alteration-AwaitingReview', 'alteration', Filing.Status.AWAITING_REVIEW.value, 0),
+    ('alteration-Approved', 'alteration', Filing.Status.APPROVED.value, 0),
+    ('alteration-Rejected', 'alteration', Filing.Status.REJECTED.value, 0),
+])
+def test_get_all_business_filings_review_statuses(app, session, client, jwt, test_name, filing_name, filing_status,
+                                                  expected, monkeypatch, mock_drs_service, mocker):
+    """Assert that the ledger shows an AGM Extension while it is in review and after the staff decision."""
+    # setup
+    identifier = 'BC1234567'
+    business, filing_storage = ledger_element_setup_help(identifier, filing_name)
+
+    # set filing status
+    filing_storage._status = filing_status
+    filing_storage.skip_status_listener = True
+    filing_storage.save()
+    headers = create_header(jwt, [UserRoles.system], identifier)
+    # test
+    with app.test_request_context():
+        monkeypatch.setattr('flask.request.headers.get', mock_auth(headers))
+        rv = client.get(f'/api/v2/businesses/{identifier}/filings',
+                        headers=headers)
+
+    # validate
+    assert [(x['name'], x['status']) for x in rv.json['filings']] == [(filing_name, filing_status)] * expected
+    assert all('latestReviewComment' not in x for x in rv.json['filings'])
+
+
+@pytest.mark.parametrize('test_name, filing_status, expected_comment', [
+    ('declined', Filing.Status.REJECTED.value, 'The AGM was already held.'),
+    ('approved', Filing.Status.APPROVED.value, None),
+])
+def test_ledger_latest_review_comment(app, session, client, jwt, monkeypatch, mock_drs_service, mocker,
+                                      test_name, filing_status, expected_comment):
+    """Assert that only a declined AGM Extension carries the latest staff comment."""
+    # setup
+    identifier = 'BC1234567'
+    business, filing_storage = ledger_element_setup_help(identifier, 'agmExtension')
+    filing_storage._status = filing_status
+    filing_storage.skip_status_listener = True
+    filing_storage.save()
+
+    review = Review()
+    review.filing_id = filing_storage.id
+    review.identifier = identifier
+    review.status = ReviewStatus.REJECTED
+    for comments, creation_date in (('The request is incomplete.', datetime(2026, 1, 5, tzinfo=UTC)),
+                                    ('The AGM was already held.', datetime(2026, 1, 9, tzinfo=UTC))):
+        review_result = ReviewResult()
+        review_result.status = ReviewStatus.REJECTED
+        review_result.comments = comments
+        review_result.creation_date = creation_date
+        review.review_results.append(review_result)
+    review.save()
+    headers = create_header(jwt, [UserRoles.system], identifier)
+    # test
+    with app.test_request_context():
+        monkeypatch.setattr('flask.request.headers.get', mock_auth(headers))
+        rv = client.get(f'/api/v2/businesses/{identifier}/filings',
+                        headers=headers)
+
+    # validate
+    assert len(rv.json['filings']) == 1
+    assert rv.json['filings'][0]['status'] == filing_status
+    assert rv.json['filings'][0].get('latestReviewComment') == expected_comment
+    assert ('latestReviewComment' in rv.json['filings'][0]) is bool(expected_comment)
 
 
 @pytest.mark.parametrize('test_name, file_number, order_date, effect_of_order, order_details, expected', [

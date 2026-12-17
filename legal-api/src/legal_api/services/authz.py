@@ -85,6 +85,7 @@ class BusinessBlocker(str, Enum):
     MAX_DISSOLUTION_DELAYS_REACHED = "MAX_DISSOLUTION_DELAYS_REACHED"
     MIN_LR_DATE_REACHED = "MIN_LR_DATE_REACHED"
     INCOMPLETE_CORRECTION = "INCOMPLETE_CORRECTION"
+    AGM_EXTENSION_IN_REVIEW = "AGM_EXTENSION_IN_REVIEW"
 
 
 class BusinessRequirement(str, Enum):
@@ -262,7 +263,9 @@ def get_allowable_filings_dict(is_authorization: bool = False):  # noqa: PLR0912
                 "agmExtension": {
                     "legalTypes": ["BC", "BEN", "ULC", "CC", "C", "CBEN", "CUL", "CCC"],
                     "blockerChecks": {
-                        "business": [BusinessBlocker.DEFAULT, BusinessBlocker.NOT_IN_GOOD_STANDING]
+                        "business": [BusinessBlocker.DEFAULT,
+                                     BusinessBlocker.NOT_IN_GOOD_STANDING,
+                                     BusinessBlocker.AGM_EXTENSION_IN_REVIEW]
                     }
                 },
                 "agmLocationChange": {
@@ -322,7 +325,9 @@ def get_allowable_filings_dict(is_authorization: bool = False):  # noqa: PLR0912
                 "annualReport": {
                     "legalTypes": ["CP", "BEN", "BC", "ULC", "CC", "C", "CBEN", "CUL", "CCC"],
                     "blockerChecks": {
-                        "business": [BusinessBlocker.DEFAULT, BusinessBlocker.IN_LIQUIDATION]
+                        "business": [BusinessBlocker.DEFAULT,
+                                     BusinessBlocker.IN_LIQUIDATION,
+                                     BusinessBlocker.AGM_EXTENSION_IN_REVIEW]
                     }
                 },
                 "changeOfAddress": {
@@ -584,7 +589,9 @@ def get_allowable_filings_dict(is_authorization: bool = False):  # noqa: PLR0912
                 "agmExtension": {
                     "legalTypes": ["BC", "BEN", "ULC", "CC", "C", "CBEN", "CUL", "CCC"],
                     "blockerChecks": {
-                        "business": [BusinessBlocker.DEFAULT, BusinessBlocker.NOT_IN_GOOD_STANDING]
+                        "business": [BusinessBlocker.DEFAULT,
+                                     BusinessBlocker.NOT_IN_GOOD_STANDING,
+                                     BusinessBlocker.AGM_EXTENSION_IN_REVIEW]
                     }
                 },
                 "agmLocationChange": {
@@ -639,7 +646,9 @@ def get_allowable_filings_dict(is_authorization: bool = False):  # noqa: PLR0912
                 "annualReport": {
                     "legalTypes": ["CP", "BEN", "BC", "ULC", "CC", "C", "CBEN", "CUL", "CCC"],
                     "blockerChecks": {
-                        "business": [BusinessBlocker.DEFAULT, BusinessBlocker.IN_LIQUIDATION]
+                        "business": [BusinessBlocker.DEFAULT,
+                                     BusinessBlocker.IN_LIQUIDATION,
+                                     BusinessBlocker.AGM_EXTENSION_IN_REVIEW]
                     }
                 },
                 "changeOfAddress": {
@@ -1212,7 +1221,8 @@ def business_blocker_check(business: Business, is_ignore_draft_blockers: bool = 
         BusinessBlocker.FILING_WITHDRAWAL: False,
         BusinessBlocker.MAX_DISSOLUTION_DELAYS_REACHED: False,
         BusinessBlocker.MIN_LR_DATE_REACHED: False,
-        BusinessBlocker.INCOMPLETE_CORRECTION: False
+        BusinessBlocker.INCOMPLETE_CORRECTION: False,
+        BusinessBlocker.AGM_EXTENSION_IN_REVIEW: False
     }
 
     if not business:
@@ -1249,6 +1259,9 @@ def business_blocker_check(business: Business, is_ignore_draft_blockers: bool = 
     if has_incomplete_correction_filing(business, exclude_drafts=draft_status_only):
         business_blocker_checks[BusinessBlocker.INCOMPLETE_CORRECTION] = True
 
+    if has_agm_extension_in_review(business):
+        business_blocker_checks[BusinessBlocker.AGM_EXTENSION_IN_REVIEW] = True
+
     return business_blocker_checks
 
 
@@ -1274,13 +1287,33 @@ def has_blocker_filing(business: Business, is_ignore_draft_blockers: bool = Fals
                                 Filing.Status.CHANGE_REQUESTED.value,
                                 Filing.Status.APPROVED.value])
     blocker_filing_matches = Filing.get_filings_by_status(business.id, filing_statuses)
-    if any(blocker_filing_matches):
+    # an AGM Extension in review only blocks the filings that list AGM_EXTENSION_IN_REVIEW
+    if any(not is_agm_extension_in_review(f) for f in blocker_filing_matches):
         return True
 
     filing_types = [CoreFiling.FilingTypes.ALTERATION.value, CoreFiling.FilingTypes.CORRECTION.value]
     excluded_statuses = [Filing.Status.DRAFT.value] if is_ignore_draft_blockers else []
     blocker_filing_matches = Filing.get_incomplete_filings_by_types(business.id, filing_types, excluded_statuses)
     return any(blocker_filing_matches)
+
+
+def is_agm_extension_in_review(filing: Filing) -> bool:
+    """Return True for an AGM Extension request that is waiting on a staff decision."""
+    # importing here to avoid circular dependencies
+    # pylint: disable=import-outside-toplevel
+    from legal_api.core.filing import Filing as CoreFiling
+
+    return (filing.filing_type == CoreFiling.FilingTypes.AGMEXTENSION.value
+            and filing.status == Filing.Status.AWAITING_REVIEW.value)
+
+
+def has_agm_extension_in_review(business: Business) -> bool:
+    """Check if the business has an AGM Extension request that is waiting on a staff decision."""
+    if not business or not business.id:
+        return False
+
+    in_review_filings = Filing.get_filings_by_status(business.id, [Filing.Status.AWAITING_REVIEW.value])
+    return any(is_agm_extension_in_review(f) for f in in_review_filings)
 
 
 def has_blocker_valid_state_filing(state_filing: Filing, blocker_checks: dict):

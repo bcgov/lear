@@ -21,6 +21,7 @@ from flask_cors import cross_origin
 
 from business_common.utils.legislation_datetime import LegislationDatetime
 from business_model.models import Business, Filing, Review, ReviewResult, ReviewStatus, User, UserRoles
+from legal_api.core import Filing as CoreFiling
 from legal_api.services import namex
 from legal_api.services.event_publisher import publish_to_queue
 from legal_api.services.filings.validations.agm_extension import (
@@ -272,5 +273,6 @@ def get_review(review_id: int):
     identifier = filing.temp_reg or result["businessIdentifier"]
     filing_link = f"{base_url}/{identifier}/filings/{filing.id}"
     result["filingLink"] = filing_link
+    result["submitter"] = CoreFiling._get_submitter_displayname(filing, jwt)
 
     return jsonify(result), HTTPStatus.OK

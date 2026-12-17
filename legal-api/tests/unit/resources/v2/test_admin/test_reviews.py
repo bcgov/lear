@@ -327,6 +327,37 @@ def test_get_specific_review_for_business_filing(app, session, client, jwt):
     assert rv.json['filingLink'] == f'{base_url}/BC1234567/filings/{review.filing_id}'
 
 
+def test_get_specific_review_previous_correspondence(session, client, jwt, mocker, requests_mock, monkeypatch,
+                                                     mock_bearer_token):
+    """Assert that a review carries who submitted the request and who decided it, with the dates."""
+    identifier = 'BC1234567'
+    _, _, review = submit_agm_extension_request(client, jwt, mocker, requests_mock, monkeypatch, identifier)
+    mocker.patch('legal_api.resources.v2.admin.reviews.publish_to_queue', return_value=None)
+    token = helper_create_jwt(jwt, roles=[STAFF_ROLE], username='reviewer',
+                              extra_claims={'sub': 'a-different-staff-user', 'idp_userid': '456',
+                                            'firstname': 'Rita', 'lastname': 'Reviewer'})
+    headers = {'content-type': 'application/json', 'Authorization': 'Bearer ' + token}
+    rv = client.post(f'/api/v2/admin/reviews/{review.id}',
+                     json={'status': ReviewStatus.REJECTED.name, 'comment': 'The AGM was already held.'},
+                     headers=headers)
+    assert rv.status_code == HTTPStatus.CREATED
+
+    rv = client.get(f'/api/v2/admin/reviews/{review.id}', headers=headers)
+
+    assert rv.status_code == HTTPStatus.OK
+    review = Review.find_by_id(review.id)
+    result = review.review_results.one()
+    assert rv.json['submitter'] == 'Joe P Swanson'
+    assert rv.json['submissionDate'] == review.submission_date.isoformat()
+    assert rv.json['results'] == [{
+        'status': ReviewStatus.REJECTED.name,
+        'comments': 'The AGM was already held.',
+        'reviewer': 'Rita Reviewer',
+        'submissionDate': None,
+        'creationDate': result.creation_date.isoformat(),
+    }]
+
+
 def test_get_specific_review_with_invalid_user(app, session, client, jwt):
     """Assert unauthorized for BASIC_USER role when getting a specific review."""
     review = create_review('T1z3a567', 'NR 8798951')

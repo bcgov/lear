@@ -107,6 +107,38 @@ def test_simple_ledger_search(app, session, client, jwt, monkeypatch, mock_drs_s
     # assert alteration['filingLink']
 
 
+def test_ledger_review_filing_types(app, session, client, jwt, monkeypatch, mock_drs_service, mocker):
+    """Assert that a filing in review is only listed for the filing types the caller asks for."""
+    # setup
+    identifier = 'BC1234567'
+    founding_date = datetime.utcnow() - datedelta.datedelta(months=2)
+    business = factory_business(identifier=identifier, founding_date=founding_date, last_ar_date=None,
+                                entity_type=Business.LegalTypes.BCOMP.value)
+    filing_json = copy.deepcopy(FILING_TEMPLATE)
+    filing_json['filing']['header']['name'] = 'agmExtension'
+    filing = factory_completed_filing(business, filing_json, filing_date=founding_date + datedelta.datedelta(months=1))
+    filing._status = Filing.Status.AWAITING_REVIEW.value
+    filing.skip_status_listener = True
+    filing.save()
+    statuses = [Filing.Status.COMPLETED.value, Filing.Status.PAID.value, Filing.Status.WITHDRAWN.value]
+    token = helper_create_jwt(jwt, roles=[STAFF_ROLE], username='testuser')
+    headers = {'Authorization': 'Bearer ' + token, 'Account-Id': 1}
+
+    def mock_auth(key, default=None):
+        return headers.get(key, default)
+
+    # test
+    with app.test_request_context():
+        monkeypatch.setattr('flask.request.headers.get', mock_auth)
+        ledger = CoreFiling.ledger(business.id, jwt, statuses=statuses)
+        ledger_other_type = CoreFiling.ledger(business.id, jwt, statuses=statuses, review_filing_types=['alteration'])
+        ledger_in_review = CoreFiling.ledger(business.id, jwt, statuses=statuses, review_filing_types=['agmExtension'])
+
+    assert ledger == []
+    assert ledger_other_type == []
+    assert [(x['name'], x['status']) for x in ledger_in_review] == [('agmExtension', 'AWAITING_REVIEW')]
+
+
 def test_common_ledger_items(session,):
     """Assert that common ledger items works as expected."""
     identifier = 'BC1234567'

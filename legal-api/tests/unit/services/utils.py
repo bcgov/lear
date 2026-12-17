@@ -89,6 +89,13 @@ def mock_new_feature(monkeypatch, feature: str, enabled: bool):
     monkeypatch.setattr('legal_api.services.flags.value', _value)
 
 
+def mock_sandbox(monkeypatch):
+    """Turn the sandbox flag on, delegating every other flag."""
+    flag_is_on = flags.is_on
+    monkeypatch.setattr('legal_api.services.flags.is_on',
+                        lambda flag, *args, **kwargs: flag == 'enable-sandbox' or flag_is_on(flag, *args, **kwargs))
+
+
 @contextmanager
 def jwt_request_context(app,
                         jwt_manager: JwtManager,

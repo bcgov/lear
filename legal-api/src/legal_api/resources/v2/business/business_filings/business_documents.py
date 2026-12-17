@@ -265,7 +265,7 @@ def _get_receipt(business: Business, filing: Filing):
             Filing.Status.CORRECTED,
             Filing.Status.PAID,
             Filing.Status.WITHDRAWN
-    ):
+    ) and not Filing.has_documents_in_review(filing):
         return {}, HTTPStatus.BAD_REQUEST
 
     effective_date = None

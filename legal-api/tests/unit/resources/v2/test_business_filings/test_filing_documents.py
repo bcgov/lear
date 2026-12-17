@@ -260,6 +260,12 @@ def make_expected_documents(identifier, expected_docs=None, expected_legal_filin
     ('ben_annual_report_paid', 'BC7654321', Business.LegalTypes.BCOMP.value, 'annualReport', ANNUAL_REPORT, Filing.Status.PAID, ['receipt'], ['annualReport'], None, HTTPStatus.OK, '2017-10-01'),
     ('ben_agmExtension_completed', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.COMPLETED, ['letterOfAgmExtension', 'receipt'], None, None, HTTPStatus.OK, '2017-10-01'),
     ('ben_agmLocationChange_paid', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.PAID, ['receipt'], None, None, HTTPStatus.OK, '2017-10-01'),
+    ('ben_agmExtension_awaiting_review', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.AWAITING_REVIEW, ['receipt'], None, None, HTTPStatus.OK, '2017-10-01'),
+    ('ben_agmExtension_awaiting_review_no_payment', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.AWAITING_REVIEW, [], None, None, HTTPStatus.OK, None),
+    ('ben_agmExtension_rejected', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.REJECTED, ['receipt'], None, None, HTTPStatus.OK, '2017-10-01'),
+    ('ben_agmExtension_approved', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.APPROVED, None, None, None, HTTPStatus.NOT_FOUND, '2017-10-01'),
+    ('ben_agmLocationChange_awaiting_review', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmLocationChange', AGM_LOCATION_CHANGE, Filing.Status.AWAITING_REVIEW, None, None, None, HTTPStatus.NOT_FOUND, '2017-10-01'),
+    ('ben_agmLocationChange_rejected', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmLocationChange', AGM_LOCATION_CHANGE, Filing.Status.REJECTED, None, None, None, HTTPStatus.NOT_FOUND, '2017-10-01'),
     ('ben_agmLocationChange_completed', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmLocationChange', AGM_LOCATION_CHANGE, Filing.Status.COMPLETED, ['letterOfAgmLocationChange', 'receipt'], None, None, HTTPStatus.OK, '2017-10-01'),
     ('ben_agmLocationChange_paid', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmLocationChange', AGM_LOCATION_CHANGE, Filing.Status.PAID, ['receipt'], None, None, HTTPStatus.OK, '2017-10-01'),
     ('ben_consentContinuationOut_completed', 'BC7654321', Business.LegalTypes.BCOMP.value, 'consentContinuationOut', CONSENT_CONTINUATION_OUT, Filing.Status.COMPLETED, ['letterOfConsent', 'receipt'], ['consentContinuationOut'], None, HTTPStatus.OK, '2017-10-01'),
@@ -840,6 +846,68 @@ def test_get_receipt_forwards_account_linking_key(session, client, jwt, requests
 
     assert rv.status_code == HTTPStatus.CREATED
     assert pay_mock.last_request.headers.get('Account-Linking-Key') == 'test-linking-key'
+
+
+def _create_filing_in_review(business, filing_name, legal_filing, status, payment_id):
+    """Create a paid filing with a review status."""
+    filing_json = copy.deepcopy(FILING_HEADER)
+    filing_json['filing']['header']['name'] = filing_name
+    filing_json['filing'][filing_name] = legal_filing
+
+    filing_date = datetime.now(UTC)
+    filing = factory_filing(business, filing_json, filing_date=filing_date)
+    filing.skip_status_listener = True
+    filing._status = status
+    filing._payment_token = payment_id
+    filing._payment_completion_date = filing_date
+    filing.save()
+    return filing
+
+
+@pytest.mark.parametrize('status', ['AWAITING_REVIEW', 'REJECTED'])
+def test_get_receipt_agm_extension_in_review(session, client, jwt, requests_mock, mocker, status):
+    """Assert that the receipt of an AGM Extension can be downloaded while it is in review or declined."""
+    identifier = 'BC7654321'
+    business = factory_business(identifier, entity_type=Business.LegalTypes.BCOMP.value)
+    payment_id = '12345'
+    filing = _create_filing_in_review(business, 'agmExtension', AGM_EXTENSION, status, payment_id)
+
+    pay_mock = requests_mock.post(f"{current_app.config.get('PAYMENT_SVC_URL')}/{payment_id}/receipts",
+                                  json={'foo': 'bar'},
+                                  status_code=HTTPStatus.CREATED)
+    mocker.patch('business_account.AccountService.get_bearer_token', return_value='service-token')
+
+    rv = client.get(f'/api/v2/businesses/{identifier}/filings/{filing.id}/documents/receipt',
+                    headers=create_header(jwt,
+                                          [STAFF_ROLE],
+                                          identifier,
+                                          **{'accept': 'application/pdf'})
+                    )
+
+    assert rv.status_code == HTTPStatus.CREATED
+    assert pay_mock.called
+
+
+@pytest.mark.parametrize('test_name, filing_name, legal_filing, status', [
+    ('agmExtension_approved', 'agmExtension', AGM_EXTENSION, 'APPROVED'),
+    ('agmLocationChange_awaiting_review', 'agmLocationChange', AGM_LOCATION_CHANGE, 'AWAITING_REVIEW'),
+    ('agmLocationChange_rejected', 'agmLocationChange', AGM_LOCATION_CHANGE, 'REJECTED'),
+])
+def test_get_receipt_no_receipt_in_review(session, client, jwt, requests_mock, test_name, filing_name, legal_filing,
+                                          status):
+    """Assert that no other filing in a review status gets a receipt."""
+    from legal_api.resources.v2.business.business_filings.business_documents import _get_receipt
+
+    identifier = 'BC7654321'
+    business = factory_business(identifier, entity_type=Business.LegalTypes.BCOMP.value)
+    filing = _create_filing_in_review(business, filing_name, legal_filing, status, '12345')
+    filing_core = Filing()
+    filing_core._storage = filing
+
+    content, status_code = _get_receipt(business, filing_core)
+
+    assert status_code == HTTPStatus.BAD_REQUEST
+    assert not requests_mock.called
 
 
 def test_get_receipt_no_receipt_ca(session, client, jwt, requests_mock):

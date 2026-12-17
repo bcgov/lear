@@ -35,6 +35,7 @@ from legal_api.services.authz import (
     auth_v2_denied,
     business_blocker_check,
     filed_by_staff,
+    has_agm_extension_in_review,
     is_allowed,
     is_draft_rebase_checks_enabled,
     is_draft_rebase_scoped_filing,
@@ -276,9 +277,12 @@ def _add_ar_tasks(business: Business, tasks: list, order: int, pending_filings: 
     ar_min_date, ar_max_date = business.get_ar_dates(next_ar_year)
     ar_due_date = business.get_ar_due_date(next_ar_year)
 
+    # the Annual Report is blocked in authz while an AGM Extension is in review, so its todo is disabled as well
+    agm_extension_in_review = has_agm_extension_in_review(business)
+
     start_year = next_ar_year
     while next_ar_year <= datetime.now(UTC).year and ar_min_date <= datetime.now(UTC).date():
-        enabled = not pending_filings and ar_min_date.year == start_year
+        enabled = not pending_filings and not agm_extension_in_review and ar_min_date.year == start_year
         tasks.append(create_todo(
             business, next_ar_year, ar_min_date, ar_max_date, ar_due_date, order, enabled
         ))

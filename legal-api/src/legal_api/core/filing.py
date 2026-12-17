@@ -21,9 +21,9 @@ from enum import Enum
 from typing import TYPE_CHECKING, Final
 
 from flask import current_app, url_for
-from sqlalchemy import desc
+from sqlalchemy import and_, desc, or_
 
-from business_model.models import Business, UserRoles
+from business_model.models import Business, ReviewResult, UserRoles
 from business_model.models import Filing as FilingStorage
 from legal_api.core.meta import FilingMeta
 from legal_api.services import VersionedBusinessDetailsService
@@ -414,9 +414,13 @@ class Filing:  # pylint: disable=too-many-public-methods
                start: int | None = None,
                size: int | None = None,
                effective_date=None,
+               review_filing_types: list[str] | None = None,
                **kwargs) \
             -> list:
         """Return the ledger list by directly querying the storage objects.
+
+        review_filing_types: filing types that are also listed while they wait on a staff decision,
+        and after staff approve or decline them.
 
         Note: Sort of breaks the "core" style, but searches are always interesting ducks.
         """
@@ -429,7 +433,16 @@ class Filing:  # pylint: disable=too-many-public-methods
         if effective_date:
             query = query.filter(FilingStorage.effective_date <= effective_date)
         if statuses and isinstance(statuses, list):
-            query = query.filter(FilingStorage._status.in_(statuses))  # pylint: disable=protected-access;required by SA
+            # pylint: disable=protected-access;required by SA
+            status_filter = FilingStorage._status.in_(statuses)
+            if review_filing_types:
+                review_statuses = [Filing.Status.AWAITING_REVIEW.value,
+                                   Filing.Status.APPROVED.value,
+                                   Filing.Status.REJECTED.value]
+                status_filter = or_(status_filter,
+                                    and_(FilingStorage._filing_type.in_(review_filing_types),
+                                         FilingStorage._status.in_(review_statuses)))
+            query = query.filter(status_filter)
 
         if start:
             query = query.offset(start)
@@ -467,6 +480,10 @@ class Filing:  # pylint: disable=too-many-public-methods
                 ledger_filing["correctionFilingStatus"] = filing.parent_filing.status
 
             Filing._add_meta_data(filing, ledger_filing)
+
+            if filing.status == Filing.Status.REJECTED.value and \
+                    (review_result := ReviewResult.get_last_review_result(filing.id)):
+                ledger_filing["latestReviewComment"] = review_result.comments
 
             ledger.append(ledger_filing)
 
@@ -514,7 +531,17 @@ class Filing:  # pylint: disable=too-many-public-methods
             ledger_filing["data"] = meta_data
 
     @staticmethod
+    def has_documents_in_review(filing) -> bool:
+        """Return True for a filing whose documents stay available while it is in review or declined."""
+        return filing.filing_type == Filing.FilingTypes.AGMEXTENSION.value and filing.status in (
+            Filing.Status.AWAITING_REVIEW,
+            Filing.Status.REJECTED
+        )
+
+    @staticmethod
     def _is_invalid_status_for_document_list(filing) -> bool:
+        if filing and Filing.has_documents_in_review(filing):
+            return False
         return not filing or filing.status in (
             Filing.Status.PAPER_ONLY,
             Filing.Status.DRAFT,
