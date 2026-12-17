@@ -239,17 +239,15 @@ def test_get_all_business_filings_permitted_statuses(app, session, client, jwt, 
 
 @pytest.mark.parametrize('test_name, filing_name, filing_status, expected', [
     ('agmExtension-AwaitingReview', 'agmExtension', Filing.Status.AWAITING_REVIEW.value, 1),
-    ('agmExtension-Approved', 'agmExtension', Filing.Status.APPROVED.value, 1),
     ('agmExtension-Rejected', 'agmExtension', Filing.Status.REJECTED.value, 1),
     ('agmExtension-Draft', 'agmExtension', Filing.Status.DRAFT.value, 0),
     ('agmExtension-Pending', 'agmExtension', Filing.Status.PENDING.value, 0),
     ('alteration-AwaitingReview', 'alteration', Filing.Status.AWAITING_REVIEW.value, 0),
-    ('alteration-Approved', 'alteration', Filing.Status.APPROVED.value, 0),
     ('alteration-Rejected', 'alteration', Filing.Status.REJECTED.value, 0),
 ])
 def test_get_all_business_filings_review_statuses(app, session, client, jwt, test_name, filing_name, filing_status,
                                                   expected, monkeypatch, mock_drs_service, mocker):
-    """Assert that the ledger shows an AGM Extension while it is in review and after the staff decision."""
+    """Assert that the ledger shows an AGM Extension while it is in review and after staff decline it."""
     # setup
     identifier = 'BC1234567'
     business, filing_storage = ledger_element_setup_help(identifier, filing_name)
@@ -270,17 +268,12 @@ def test_get_all_business_filings_review_statuses(app, session, client, jwt, tes
     assert all('latestReviewComment' not in x for x in rv.json['filings'])
 
 
-@pytest.mark.parametrize('test_name, filing_status, expected_comment', [
-    ('declined', Filing.Status.REJECTED.value, 'The AGM was already held.'),
-    ('approved', Filing.Status.APPROVED.value, None),
-])
-def test_ledger_latest_review_comment(app, session, client, jwt, monkeypatch, mock_drs_service, mocker,
-                                      test_name, filing_status, expected_comment):
-    """Assert that only a declined AGM Extension carries the latest staff comment."""
+def test_ledger_latest_review_comment(app, session, client, jwt, monkeypatch, mock_drs_service, mocker):
+    """Assert that a declined AGM Extension carries the latest staff comment."""
     # setup
     identifier = 'BC1234567'
     business, filing_storage = ledger_element_setup_help(identifier, 'agmExtension')
-    filing_storage._status = filing_status
+    filing_storage._status = Filing.Status.REJECTED.value
     filing_storage.skip_status_listener = True
     filing_storage.save()
 
@@ -305,9 +298,8 @@ def test_ledger_latest_review_comment(app, session, client, jwt, monkeypatch, mo
 
     # validate
     assert len(rv.json['filings']) == 1
-    assert rv.json['filings'][0]['status'] == filing_status
-    assert rv.json['filings'][0].get('latestReviewComment') == expected_comment
-    assert ('latestReviewComment' in rv.json['filings'][0]) is bool(expected_comment)
+    assert rv.json['filings'][0]['status'] == Filing.Status.REJECTED.value
+    assert rv.json['filings'][0]['latestReviewComment'] == 'The AGM was already held.'
 
 
 @pytest.mark.parametrize('test_name, file_number, order_date, effect_of_order, order_details, expected', [

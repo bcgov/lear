@@ -35,7 +35,7 @@ from legal_api.services.authz import (
     auth_v2_denied,
     business_blocker_check,
     filed_by_staff,
-    has_agm_extension_in_review,
+    is_agm_extension_in_review,
     is_allowed,
     is_draft_rebase_checks_enabled,
     is_draft_rebase_scoped_filing,
@@ -114,11 +114,16 @@ def construct_task_list(business: Business):
     warnings = check_warnings(business)
     tasks, order = _add_missing_info_task(business, warnings, tasks, order)
 
-    # Retrieve filings that are either incomplete, or drafts
-    pending_filings = Filing.get_filings_by_status(business.id, [Filing.Status.DRAFT.value,
-                                                                 Filing.Status.PENDING.value,
-                                                                 Filing.Status.PENDING_CORRECTION.value,
-                                                                 Filing.Status.ERROR.value])
+    # Retrieve filings that are either incomplete, or drafts, and the ones waiting on a staff decision
+    filings = Filing.get_filings_by_status(business.id, [Filing.Status.DRAFT.value,
+                                                         Filing.Status.PENDING.value,
+                                                         Filing.Status.PENDING_CORRECTION.value,
+                                                         Filing.Status.ERROR.value,
+                                                         Filing.Status.AWAITING_REVIEW.value])
+    # a filing in review is listed in the ledger, not as a todo
+    pending_filings = [filing for filing in filings if filing.status != Filing.Status.AWAITING_REVIEW.value]
+    # the Annual Report is blocked in authz while an AGM Extension is in review, so its todo is disabled as well
+    agm_extension_in_review = any(is_agm_extension_in_review(filing) for filing in filings)
     has_draft_filing = any(filing.status == Filing.Status.DRAFT.value for filing in pending_filings)
 
     # lockout: while a staff-filed draft is in progress, users without the bypass
@@ -150,7 +155,7 @@ def construct_task_list(business: Business):
         tasks.append(task)
         order += 1
 
-    tasks, order = _add_ar_tasks(business, tasks, order, pending_filings)
+    tasks, order = _add_ar_tasks(business, tasks, order, pending_filings, agm_extension_in_review)
 
     tasks, order = add_tr_tasks(business, tasks, order, pending_tr_type)
 
@@ -238,7 +243,8 @@ def _draft_task_actions(business: Business, filing: Filing, locked_out: bool) ->
     return actions
 
 
-def _add_ar_tasks(business: Business, tasks: list, order: int, pending_filings: list):
+def _add_ar_tasks(business: Business, tasks: list, order: int, pending_filings: list,
+                  agm_extension_in_review: bool):
     """Add the Annual Report todos for every AR year that is due and not yet started."""
     # Legal types that never get AR todos. SP/GP don't file annual reports at all. The rest are
     # legacy/mainframe migrated legal types where annualReport filing is disabled/greyed out in the
@@ -276,9 +282,6 @@ def _add_ar_tasks(business: Business, tasks: list, order: int, pending_filings: 
 
     ar_min_date, ar_max_date = business.get_ar_dates(next_ar_year)
     ar_due_date = business.get_ar_due_date(next_ar_year)
-
-    # the Annual Report is blocked in authz while an AGM Extension is in review, so its todo is disabled as well
-    agm_extension_in_review = has_agm_extension_in_review(business)
 
     start_year = next_ar_year
     while next_ar_year <= datetime.now(UTC).year and ar_min_date <= datetime.now(UTC).date():

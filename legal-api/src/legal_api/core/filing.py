@@ -420,7 +420,7 @@ class Filing:  # pylint: disable=too-many-public-methods
         """Return the ledger list by directly querying the storage objects.
 
         review_filing_types: filing types that are also listed while they wait on a staff decision,
-        and after staff approve or decline them.
+        and after staff decline them.
 
         Note: Sort of breaks the "core" style, but searches are always interesting ducks.
         """
@@ -436,8 +436,8 @@ class Filing:  # pylint: disable=too-many-public-methods
             # pylint: disable=protected-access;required by SA
             status_filter = FilingStorage._status.in_(statuses)
             if review_filing_types:
+                # no APPROVED: a filing held with a payment token goes to PAID or PENDING in the save that approves it
                 review_statuses = [Filing.Status.AWAITING_REVIEW.value,
-                                   Filing.Status.APPROVED.value,
                                    Filing.Status.REJECTED.value]
                 status_filter = or_(status_filter,
                                     and_(FilingStorage._filing_type.in_(review_filing_types),

@@ -1228,7 +1228,10 @@ def business_blocker_check(business: Business, is_ignore_draft_blockers: bool = 
     if not business:
         return business_blocker_checks
 
-    if has_blocker_filing(business, is_ignore_draft_blockers, draft_status_only):
+    # loaded once for the default blocker and the AGM Extension in review. Every blocker status is loaded,
+    # as a request in review still blocks when the draft blockers are ignored
+    blocker_filings = Filing.get_filings_by_status(business.id, get_blocker_filing_statuses())
+    if has_blocker_filing(business, is_ignore_draft_blockers, draft_status_only, blocker_filings):
         business_blocker_checks[BusinessBlocker.DRAFT_PENDING] = True
         business_blocker_checks[BusinessBlocker.DEFAULT] = True
 
@@ -1259,19 +1262,14 @@ def business_blocker_check(business: Business, is_ignore_draft_blockers: bool = 
     if has_incomplete_correction_filing(business, exclude_drafts=draft_status_only):
         business_blocker_checks[BusinessBlocker.INCOMPLETE_CORRECTION] = True
 
-    if has_agm_extension_in_review(business):
+    if any(is_agm_extension_in_review(f) for f in blocker_filings):
         business_blocker_checks[BusinessBlocker.AGM_EXTENSION_IN_REVIEW] = True
 
     return business_blocker_checks
 
 
-def has_blocker_filing(business: Business, is_ignore_draft_blockers: bool = False,
-                       draft_status_only: bool = False):
-    """Check if there are any incomplete states filings. This is a blocker because it needs to be completed first."""
-    # importing here to avoid circular dependencies
-    # pylint: disable=import-outside-toplevel
-    from legal_api.core.filing import Filing as CoreFiling
-
+def get_blocker_filing_statuses(is_ignore_draft_blockers: bool = False, draft_status_only: bool = False) -> list:
+    """Return the filing statuses that block a new filing. With no flag set it is every one of them."""
     filing_statuses = [Filing.Status.PENDING.value,
                        Filing.Status.PENDING_CORRECTION.value,
                        Filing.Status.ERROR.value,
@@ -1286,9 +1284,24 @@ def has_blocker_filing(business: Business, is_ignore_draft_blockers: bool = Fals
         filing_statuses.extend([Filing.Status.AWAITING_REVIEW.value,
                                 Filing.Status.CHANGE_REQUESTED.value,
                                 Filing.Status.APPROVED.value])
-    blocker_filing_matches = Filing.get_filings_by_status(business.id, filing_statuses)
+    return filing_statuses
+
+
+def has_blocker_filing(business: Business, is_ignore_draft_blockers: bool = False,
+                       draft_status_only: bool = False, blocker_filings: list | None = None):
+    """Check if there are any incomplete states filings. This is a blocker because it needs to be completed first.
+
+    blocker_filings: the filings in every blocker status, when the caller has already loaded them.
+    """
+    # importing here to avoid circular dependencies
+    # pylint: disable=import-outside-toplevel
+    from legal_api.core.filing import Filing as CoreFiling
+
+    filing_statuses = get_blocker_filing_statuses(is_ignore_draft_blockers, draft_status_only)
+    if blocker_filings is None:
+        blocker_filings = Filing.get_filings_by_status(business.id, filing_statuses)
     # an AGM Extension in review only blocks the filings that list AGM_EXTENSION_IN_REVIEW
-    if any(not is_agm_extension_in_review(f) for f in blocker_filing_matches):
+    if any(f.status in filing_statuses and not is_agm_extension_in_review(f) for f in blocker_filings):
         return True
 
     filing_types = [CoreFiling.FilingTypes.ALTERATION.value, CoreFiling.FilingTypes.CORRECTION.value]
@@ -1305,15 +1318,6 @@ def is_agm_extension_in_review(filing: Filing) -> bool:
 
     return (filing.filing_type == CoreFiling.FilingTypes.AGMEXTENSION.value
             and filing.status == Filing.Status.AWAITING_REVIEW.value)
-
-
-def has_agm_extension_in_review(business: Business) -> bool:
-    """Check if the business has an AGM Extension request that is waiting on a staff decision."""
-    if not business or not business.id:
-        return False
-
-    in_review_filings = Filing.get_filings_by_status(business.id, [Filing.Status.AWAITING_REVIEW.value])
-    return any(is_agm_extension_in_review(f) for f in in_review_filings)
 
 
 def has_blocker_valid_state_filing(state_filing: Filing, blocker_checks: dict):

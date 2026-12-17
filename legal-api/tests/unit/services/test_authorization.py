@@ -33,8 +33,8 @@ from business_common.utils.datetime import datetime
 from business_model.models import Business, Filing, RegistrationBootstrap
 from legal_api import create_app
 from legal_api.services.authz import BASIC_USER, COLIN_SVC_ROLE, CONTACT_CENTRE_STAFF_ROLE , MAXIMUS_STAFF_ROLE, \
-    PUBLIC_USER, STAFF_ROLE, SBC_STAFF_ROLE, SBC_FINANCE_STAFF_ROLE, AuthServiceUnavailableError, \
-    authorized, get_auth_identifier, is_allowed, get_allowed, get_allowed_filings, get_allowable_actions, get_allowable_filings_dict, \
+    PUBLIC_USER, STAFF_ROLE, SBC_STAFF_ROLE, SBC_FINANCE_STAFF_ROLE, AuthServiceUnavailableError, BusinessBlocker, \
+    authorized, business_blocker_check, get_auth_identifier, is_allowed, get_allowed, get_allowed_filings, get_allowable_actions, get_allowable_filings_dict, \
     get_linked_account_id, get_staff_draft_bypass_filing_types, has_blocker_filing, is_draft_rebase_scoped_filing
 from legal_api.services.permissions import PermissionService
 from legal_api.services.warnings.business.business_checks import WarningType
@@ -4276,6 +4276,9 @@ def test_has_blocker_filing_draft_status_only(app, session, test_name, filing_st
                              filing_type='annualReport')
 
     assert has_blocker_filing(business, ignore_drafts, draft_status_only=draft_only) is expected
+    # the blocker check loads the filings once and gets the same answer from that list
+    blockers = business_blocker_check(business, ignore_drafts, draft_status_only=draft_only)
+    assert blockers[BusinessBlocker.DRAFT_PENDING] is expected
 
 
 @pytest.mark.parametrize('test_name, roles, in_review_type, in_review_status, expected_blocked, expected_allowed', [
@@ -4293,7 +4296,6 @@ def test_has_blocker_filing_draft_status_only(app, session, test_name, filing_st
 def test_is_allowed_agm_extension_in_review(monkeypatch, app, session, jwt, test_name, roles, in_review_type,
                                             in_review_status, expected_blocked, expected_allowed):
     """Assert that an AGM Extension in review only blocks the Annual Report and another AGM Extension."""
-    from legal_api.services.authz import BusinessBlocker, business_blocker_check
     with jwt_request_context(app, jwt, roles=roles, username='username'):
         monkeypatch.setattr('legal_api.services.flags.value', lambda *a, **kw: '')
         monkeypatch.setattr('legal_api.models.User.get_or_create_user_by_jwt', lambda _: None)

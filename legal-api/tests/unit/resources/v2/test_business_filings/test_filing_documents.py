@@ -263,7 +263,6 @@ def make_expected_documents(identifier, expected_docs=None, expected_legal_filin
     ('ben_agmExtension_awaiting_review', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.AWAITING_REVIEW, ['receipt'], None, None, HTTPStatus.OK, '2017-10-01'),
     ('ben_agmExtension_awaiting_review_no_payment', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.AWAITING_REVIEW, [], None, None, HTTPStatus.OK, None),
     ('ben_agmExtension_rejected', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.REJECTED, ['receipt'], None, None, HTTPStatus.OK, '2017-10-01'),
-    ('ben_agmExtension_approved', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.APPROVED, None, None, None, HTTPStatus.NOT_FOUND, '2017-10-01'),
     ('ben_agmLocationChange_awaiting_review', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmLocationChange', AGM_LOCATION_CHANGE, Filing.Status.AWAITING_REVIEW, None, None, None, HTTPStatus.NOT_FOUND, '2017-10-01'),
     ('ben_agmLocationChange_rejected', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmLocationChange', AGM_LOCATION_CHANGE, Filing.Status.REJECTED, None, None, None, HTTPStatus.NOT_FOUND, '2017-10-01'),
     ('ben_agmLocationChange_completed', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmLocationChange', AGM_LOCATION_CHANGE, Filing.Status.COMPLETED, ['letterOfAgmLocationChange', 'receipt'], None, None, HTTPStatus.OK, '2017-10-01'),
@@ -889,7 +888,6 @@ def test_get_receipt_agm_extension_in_review(session, client, jwt, requests_mock
 
 
 @pytest.mark.parametrize('test_name, filing_name, legal_filing, status', [
-    ('agmExtension_approved', 'agmExtension', AGM_EXTENSION, 'APPROVED'),
     ('agmLocationChange_awaiting_review', 'agmLocationChange', AGM_LOCATION_CHANGE, 'AWAITING_REVIEW'),
     ('agmLocationChange_rejected', 'agmLocationChange', AGM_LOCATION_CHANGE, 'REJECTED'),
 ])
