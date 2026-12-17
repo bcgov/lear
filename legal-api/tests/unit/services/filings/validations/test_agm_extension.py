@@ -31,7 +31,7 @@ from legal_api.services.filings.validations.agm_extension import (
 from legal_api.services.filings.validations.validation import validate
 from registry_schemas.example_data import FILING_HEADER
 from tests.unit.models import factory_business
-from tests.unit.services.utils import mock_new_feature
+from tests.unit.services.utils import mock_new_feature, mock_sandbox
 
 pytestmark = pytest.mark.usefixtures("authorized_filing_validation_user")
 
@@ -209,6 +209,36 @@ def test_validate_agm_extension_for_staff_review(session, monkeypatch, test_name
     filing['filing']['agmExtension'] = agm_ext_json
     filing['filing']['header']['name'] = 'agmExtension'
     mock_new_feature(monkeypatch, 'agmExtensionStaffReview', True)
+    with patch.object(LegislationDatetime, 'now', return_value=LegislationDatetime.as_legislation_timezone_from_date_str('2024-01-01')):
+        err = validate(business, filing)
+
+    if expected_msg:
+        assert err.code == HTTPStatus.BAD_REQUEST
+        assert err.msg == expected_msg
+    else:
+        assert not err
+
+
+@pytest.mark.parametrize(
+    'test_name, founding_date, agm_ext_json, expected_msg',
+    [
+        ('ELIGIBLE', '2023-10-01',
+         {'year': '2023', 'isFirstAgm': True, 'extReqForAgmYear': False, 'totalApprovedExt': 6, 'extensionDuration': 6},
+         None),
+        ('TOO_LATE', '2020-10-01', {'year': '2023', 'isFirstAgm': True, 'extReqForAgmYear': False},
+         [{'error': 'Allotted period to request extension has expired.', 'path': '/filing/agmExtension/isFirstAgm'}]),
+    ]
+)
+def test_validate_agm_extension_in_sandbox(session, monkeypatch, test_name, founding_date, agm_ext_json, expected_msg):
+    """Assert a request that fails the extension rules is refused in the sandbox, where no staff decide on it."""
+    business = factory_business(
+        identifier='BC1234567', entity_type='BC', founding_date=LegislationDatetime.as_legislation_timezone_from_date_str(founding_date)
+    )
+    filing = copy.deepcopy(FILING_HEADER)
+    filing['filing']['agmExtension'] = agm_ext_json
+    filing['filing']['header']['name'] = 'agmExtension'
+    mock_new_feature(monkeypatch, 'agmExtensionStaffReview', True)
+    mock_sandbox(monkeypatch)
     with patch.object(LegislationDatetime, 'now', return_value=LegislationDatetime.as_legislation_timezone_from_date_str('2024-01-01')):
         err = validate(business, filing)
 

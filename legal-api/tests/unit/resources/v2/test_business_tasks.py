@@ -30,7 +30,13 @@ from legal_api.resources.v2.business import business_tasks
 from legal_api.services import flags
 from legal_api.services.authz import PUBLIC_USER, STAFF_ROLE
 from legal_api.services.permissions import PermissionService
-from registry_schemas.example_data import ANNUAL_REPORT, FILING_HEADER, RESTORATION, TRANSITION_FILING_TEMPLATE
+from registry_schemas.example_data import (
+    AGM_EXTENSION,
+    ANNUAL_REPORT,
+    FILING_HEADER,
+    RESTORATION,
+    TRANSITION_FILING_TEMPLATE,
+)
 from tests import integration_payment
 from tests.unit.models import factory_business, factory_business_mailing_address, factory_business_office, factory_completed_filing, factory_filing, factory_pending_filing
 from tests.unit.services.utils import create_header, jwt_request_context, mock_new_feature
@@ -1021,6 +1027,36 @@ def test_get_tasks_non_draft_has_no_actions_key(session, client, jwt, monkeypatc
     tasks = _filing_tasks(rv)
     assert len(tasks) == 1
     assert 'actions' not in tasks[0]
+
+
+@pytest.mark.parametrize('test_name, agm_extension_status, expected_enabled', [
+    ('no_request', None, True),
+    ('in_review', 'AWAITING_REVIEW', False),
+    ('declined', 'REJECTED', True),
+])
+def test_get_tasks_agm_extension_in_review(session, client, jwt, test_name, agm_extension_status, expected_enabled):
+    """Assert that the Annual Report todo is disabled while an AGM Extension is waiting on a staff decision."""
+    identifier = 'BC7654321'
+    founding_date = datetime.now(UTC) - datedelta.datedelta(years=1, months=1)
+    business = factory_business(identifier, founding_date=founding_date, entity_type=Business.LegalTypes.COMP.value)
+    if agm_extension_status:
+        filing_dict = copy.deepcopy(FILING_HEADER)
+        filing_dict['filing']['header']['name'] = 'agmExtension'
+        filing_dict['filing']['agmExtension'] = copy.deepcopy(AGM_EXTENSION)
+        filing = factory_filing(business, filing_dict)
+        filing.skip_status_listener = True
+        filing._status = agm_extension_status
+        filing.save()
+
+    rv = client.get(f'/api/v2/businesses/{identifier}/tasks', headers=create_header(jwt, [STAFF_ROLE], identifier))
+
+    assert rv.status_code == HTTPStatus.OK
+    # the request is listed in the ledger, not as a todo
+    assert _filing_tasks(rv) == []
+    ar_todos = [x for x in rv.json['tasks']
+                if x['task'].get('todo', {}).get('header', {}).get('name') == 'annualReport']
+    assert len(ar_todos) == 1
+    assert ar_todos[0]['enabled'] is expected_enabled
 
 
 @pytest.mark.parametrize('test_name, role, auth_roles, flag_on, expected', [

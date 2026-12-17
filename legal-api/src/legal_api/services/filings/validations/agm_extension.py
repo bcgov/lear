@@ -180,6 +180,14 @@ def set_granted_extension(business: Business, agm_extension: dict) -> bool:
     return True
 
 
+def is_agm_extension_staff_review_enabled() -> bool:
+    """Return True when AGM Extension requests are held for a staff decision.
+
+    Sandbox has no staff to decide, so a request there is checked against the extension rules at submit.
+    """
+    return is_new_feature_enabled(AGM_EXTENSION_STAFF_REVIEW_FEATURE) and not flags.is_on("enable-sandbox")
+
+
 def _validate_extension(business: Business, filing: dict) -> list:
     """Validate the request against the extension rules."""
     is_first_agm = get_bool(filing, f"{AGM_EXTENSION_PATH}/isFirstAgm")
@@ -193,7 +201,7 @@ def _validate_extension(business: Business, filing: dict) -> list:
         return [{"error": "Expiry date for current extension is required.",
                  "path": f"{AGM_EXTENSION_PATH}/expireDateCurrExt"}]
 
-    if is_new_feature_enabled(AGM_EXTENSION_STAFF_REVIEW_FEATURE):
+    if is_agm_extension_staff_review_enabled():
         # staff decide on a request that fails the extension rules, so it is not refused here
         return []
 

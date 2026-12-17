@@ -33,8 +33,8 @@ from business_common.utils.datetime import datetime
 from business_model.models import Business, Filing, RegistrationBootstrap
 from legal_api import create_app
 from legal_api.services.authz import BASIC_USER, COLIN_SVC_ROLE, CONTACT_CENTRE_STAFF_ROLE , MAXIMUS_STAFF_ROLE, \
-    PUBLIC_USER, STAFF_ROLE, SBC_STAFF_ROLE, SBC_FINANCE_STAFF_ROLE, AuthServiceUnavailableError, \
-    authorized, get_auth_identifier, is_allowed, get_allowed, get_allowed_filings, get_allowable_actions, get_allowable_filings_dict, \
+    PUBLIC_USER, STAFF_ROLE, SBC_STAFF_ROLE, SBC_FINANCE_STAFF_ROLE, AuthServiceUnavailableError, BusinessBlocker, \
+    authorized, business_blocker_check, get_auth_identifier, is_allowed, get_allowed, get_allowed_filings, get_allowable_actions, get_allowable_filings_dict, \
     get_linked_account_id, get_staff_draft_bypass_filing_types, has_blocker_filing, is_draft_rebase_scoped_filing
 from legal_api.services.permissions import PermissionService
 from legal_api.services.warnings.business.business_checks import WarningType
@@ -4276,6 +4276,65 @@ def test_has_blocker_filing_draft_status_only(app, session, test_name, filing_st
                              filing_type='annualReport')
 
     assert has_blocker_filing(business, ignore_drafts, draft_status_only=draft_only) is expected
+    # the blocker check loads the filings once and gets the same answer from that list
+    blockers = business_blocker_check(business, ignore_drafts, draft_status_only=draft_only)
+    assert blockers[BusinessBlocker.DRAFT_PENDING] is expected
+
+
+@pytest.mark.parametrize('test_name, roles, in_review_type, in_review_status, expected_blocked, expected_allowed', [
+    ('staff_in_review', [STAFF_ROLE], 'agmExtension', Filing.Status.AWAITING_REVIEW.value,
+     ['agmExtension', 'annualReport'], ['changeOfAddress', 'changeOfDirectors']),
+    ('general_in_review', [BASIC_USER], 'agmExtension', Filing.Status.AWAITING_REVIEW.value,
+     ['agmExtension', 'annualReport'], ['changeOfAddress', 'changeOfDirectors']),
+    ('staff_declined', [STAFF_ROLE], 'agmExtension', Filing.Status.REJECTED.value,
+     [], ['agmExtension', 'annualReport', 'changeOfAddress', 'changeOfDirectors']),
+    ('general_declined', [BASIC_USER], 'agmExtension', Filing.Status.REJECTED.value,
+     [], ['agmExtension', 'annualReport', 'changeOfAddress', 'changeOfDirectors']),
+    ('staff_other_filing_in_review', [STAFF_ROLE], 'agmLocationChange', Filing.Status.AWAITING_REVIEW.value,
+     ['agmExtension', 'annualReport', 'changeOfAddress', 'changeOfDirectors'], []),
+])
+def test_is_allowed_agm_extension_in_review(monkeypatch, app, session, jwt, test_name, roles, in_review_type,
+                                            in_review_status, expected_blocked, expected_allowed):
+    """Assert that an AGM Extension in review only blocks the Annual Report and another AGM Extension."""
+    with jwt_request_context(app, jwt, roles=roles, username='username'):
+        monkeypatch.setattr('legal_api.services.flags.value', lambda *a, **kw: '')
+        monkeypatch.setattr('legal_api.models.User.get_or_create_user_by_jwt', lambda _: None)
+        business = create_business('BC', Business.State.ACTIVE)
+        create_incomplete_filing(business=business, filing_name=in_review_type, filing_status=in_review_status,
+                                 filing_dict=FILING_DATA[in_review_type], filing_type=in_review_type)
+        is_agm_extension_in_review = (in_review_type == 'agmExtension'
+                                      and in_review_status == Filing.Status.AWAITING_REVIEW.value)
+
+        blockers = business_blocker_check(business)
+        assert blockers[BusinessBlocker.AGM_EXTENSION_IN_REVIEW] is is_agm_extension_in_review
+        assert has_blocker_filing(business) is (in_review_type != 'agmExtension')
+        for filing_type in expected_blocked:
+            assert is_allowed(business, Business.State.ACTIVE, filing_type, 'BC', jwt) is False
+        for filing_type in expected_allowed:
+            assert is_allowed(business, Business.State.ACTIVE, filing_type, 'BC', jwt) is True
+
+        # an existing draft skips the draft blockers, not the request in review
+        draft = create_incomplete_filing(business=business, filing_name='annualReport',
+                                         filing_status=Filing.Status.DRAFT.value, filing_type='annualReport')
+        assert is_allowed(business, Business.State.ACTIVE, 'annualReport', 'BC', jwt, None, draft) \
+            is not is_agm_extension_in_review
+
+
+def test_get_allowed_filings_staff_draft_bypass_agm_extension_in_review(monkeypatch, app, session, jwt):
+    """Assert the staff draft bypass does not lift the block of an AGM Extension in review."""
+    with jwt_request_context(app, jwt, roles=[STAFF_ROLE], username='staff'):
+        _mock_bypass_flags(monkeypatch, ['annualReport', 'changeOfAddress'])
+        business = create_business('BC', Business.State.ACTIVE)
+        create_incomplete_filing(business=business, filing_name='agmExtension',
+                                 filing_status=Filing.Status.AWAITING_REVIEW.value,
+                                 filing_dict=FILING_DATA['agmExtension'], filing_type='agmExtension')
+        create_incomplete_filing(business=business, filing_name='changeOfDirectors',
+                                 filing_status=Filing.Status.DRAFT.value, filing_type='changeOfDirectors')
+
+        allowed = _allowed_names(business, jwt, [BYPASS_PERMISSION])
+
+        assert ('changeOfAddress', None) in allowed
+        assert ('annualReport', None) not in allowed
 
 
 @pytest.mark.parametrize('test_name, flag_value, expected', [

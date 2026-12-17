@@ -69,7 +69,6 @@ from legal_api.services import (
     namex,
 )
 from legal_api.services.authz import (
-    AGM_EXTENSION_STAFF_REVIEW_FEATURE,
     ROLES_AUTHORIZED_BY_ROLE,
     auth_v2_denied,
     business_blocker_check,
@@ -78,7 +77,6 @@ from legal_api.services.authz import (
     is_allowed,
     is_draft_rebase_checks_enabled,
     is_draft_rebase_scoped_filing,
-    is_new_feature_enabled,
 )
 from legal_api.services.draft_rebase import DraftRebaseService
 from legal_api.services.event_publisher import publish_to_queue
@@ -86,6 +84,7 @@ from legal_api.services.filings import validate
 from legal_api.services.filings.validations.agm_extension import (
     get_agm_extension_eligibility,
     get_eligibility_failures,
+    is_agm_extension_staff_review_enabled,
     set_granted_extension,
 )
 from legal_api.services.permissions import PermissionService
@@ -524,7 +523,8 @@ class ListFilingResource:  # pylint: disable=too-many-public-methods
                                               Filing.Status.WITHDRAWN.value],
                                     start=ledger_start,
                                     size=ledger_size,
-                                    effective_date=effective_date)
+                                    effective_date=effective_date,
+                                    review_filing_types=[CoreFiling.FilingTypes.AGMEXTENSION.value])
 
         return jsonify(filings=filings)
 
@@ -1429,7 +1429,7 @@ class ListFilingResource:  # pylint: disable=too-many-public-methods
         return (filing.filing_type == CoreFiling.FilingTypes.AGMEXTENSION.value
                 and filing.status == Filing.Status.DRAFT.value
                 and filing.source != Filing.Source.COLIN.value
-                and is_new_feature_enabled(AGM_EXTENSION_STAFF_REVIEW_FEATURE))
+                and is_agm_extension_staff_review_enabled())
 
     @staticmethod
     def submit_agm_extension_for_review(business: Business, filing: Filing, payment_account_id: str | None):
@@ -1468,18 +1468,15 @@ class ListFilingResource:  # pylint: disable=too-many-public-methods
             reply["errors"] = [pay_msg, ]
             return jsonify(reply), pay_code
 
-        if flags.is_on("enable-sandbox"):
-            current_app.logger.info(f"Skipping email notification in sandbox for filing {filing.id}")
-        else:
-            # emailer notification
-            publish_to_queue(
-                data={"email": {"filingId": filing.id, "type": filing.filing_type, "option": review.status.name}},
-                subject=current_app.config.get("BUSINESS_EMAILER_TOPIC"),
-                identifier=business.identifier,
-                event_type=None,
-                message_id=None,
-                is_wrapped=False
-            )
+        # emailer notification
+        publish_to_queue(
+            data={"email": {"filingId": filing.id, "type": filing.filing_type, "option": review.status.name}},
+            subject=current_app.config.get("BUSINESS_EMAILER_TOPIC"),
+            identifier=business.identifier,
+            event_type=None,
+            message_id=None,
+            is_wrapped=False
+        )
 
         reply = filing.json
         reply["filing"]["header"].update({**pay_msg, "reviewId": review.id})
