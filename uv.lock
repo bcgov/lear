@@ -1339,7 +1339,7 @@ wheels = [
 
 [[package]]
 name = "legal-api"
-version = "3.1.94"
+version = "3.1.95"
 source = { editable = "legal-api" }
 dependencies = [
     { name = "business-model" },

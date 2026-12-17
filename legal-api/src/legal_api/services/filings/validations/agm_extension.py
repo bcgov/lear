@@ -86,6 +86,13 @@ def get_original_agm_deadline(business: Business, agm_extension: dict) -> date:
     return min(prev_agm_ref_date + relativedelta(months=15), year_end)
 
 
+def get_current_agm_deadline(business: Business, agm_extension: dict) -> date:
+    """Return the date the AGM is due now: the end of the extension already granted, or the original deadline."""
+    if agm_extension.get("extReqForAgmYear"):
+        return date.fromisoformat(agm_extension["expireDateCurrExt"])
+    return get_original_agm_deadline(business, agm_extension)
+
+
 def get_agm_extension_eligibility(business: Business, agm_extension: dict, request_date: date) -> dict:
     """Return whether the extension can be granted and, when it can, the extension to grant.
 
@@ -96,9 +103,7 @@ def get_agm_extension_eligibility(business: Business, agm_extension: dict, reque
 
     original_deadline = get_original_agm_deadline(business, agm_extension)
     latest_deadline = original_deadline + relativedelta(months=max_total_months)
-    current_deadline = original_deadline
-    if agm_extension.get("extReqForAgmYear"):
-        current_deadline = date.fromisoformat(agm_extension["expireDateCurrExt"])
+    current_deadline = get_current_agm_deadline(business, agm_extension)
 
     reasons = []
     if request_date > current_deadline:
@@ -108,8 +113,7 @@ def get_agm_extension_eligibility(business: Business, agm_extension: dict, reque
     if reasons:
         return {"eligible": False, "reasons": reasons}
 
-    used = relativedelta(current_deadline, original_deadline)
-    months_used = max(used.years * 12 + used.months, 0)
+    months_used = _get_whole_months(original_deadline, current_deadline)
     extension_duration = min(max_grant_months, max_total_months - months_used)
     total_approved_ext = months_used + extension_duration
     if current_deadline == original_deadline + relativedelta(months=months_used):
@@ -126,6 +130,39 @@ def get_agm_extension_eligibility(business: Business, agm_extension: dict, reque
         "totalApprovedExt": total_approved_ext,
         "expireDateApprovedExt": expire_date_approved_ext.isoformat()
     }
+
+
+def get_extension_to_date(business: Business, agm_extension: dict, expire_date: date) -> dict:
+    """Return the extension that moves the AGM deadline to the given date.
+
+    The months are counted the way the extension rules count them, and a part of a month counts as a whole month.
+    """
+    original_deadline = get_original_agm_deadline(business, agm_extension)
+    current_deadline = get_current_agm_deadline(business, agm_extension)
+    months_used = _get_whole_months(original_deadline, current_deadline)
+    if current_deadline == original_deadline + relativedelta(months=months_used):
+        # Whole months used: count from the original deadline, as the rules do, so a month end is not a day over.
+        total_approved_ext = _get_months_rounded_up(original_deadline, expire_date)
+    else:
+        total_approved_ext = months_used + _get_months_rounded_up(current_deadline, expire_date)
+
+    return {
+        "extensionDuration": total_approved_ext - months_used,
+        "totalApprovedExt": total_approved_ext,
+        "expireDateApprovedExt": expire_date.isoformat()
+    }
+
+
+def _get_whole_months(start: date, end: date) -> int:
+    """Return the whole months from start to end, or 0 when end is before start."""
+    months = relativedelta(end, start)
+    return max(months.years * 12 + months.months, 0)
+
+
+def _get_months_rounded_up(start: date, end: date) -> int:
+    """Return the months from start to end, counting a part of a month as a whole month."""
+    months = _get_whole_months(start, end)
+    return months + 1 if start + relativedelta(months=months) < end else months
 
 
 def set_granted_extension(business: Business, agm_extension: dict) -> bool:

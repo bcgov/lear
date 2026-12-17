@@ -23,6 +23,8 @@ import pytest
 from business_common.utils.legislation_datetime import LegislationDatetime
 from legal_api.services.filings.validations.agm_extension import (
     get_agm_extension_eligibility,
+    get_current_agm_deadline,
+    get_extension_to_date,
     get_original_agm_deadline,
     set_granted_extension,
 )
@@ -337,3 +339,94 @@ def test_set_granted_extension(session, test_name, founding_date, agm_ext_json, 
     with patch.object(LegislationDatetime, 'datenow', return_value=date.fromisoformat(request_date)):
         assert set_granted_extension(business, agm_extension) is expected_result
     assert agm_extension == expected_json
+
+
+@pytest.mark.parametrize(
+    'test_name, agm_ext_json, expected',
+    [
+        ('NO_EXTENSION_YET', {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False}, date(2026, 12, 5)),
+        ('EXTENSION_ALREADY_GRANTED',
+         {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': True, 'expireDateCurrExt': '2027-06-05'},
+         date(2027, 6, 5)),
+    ]
+)
+def test_get_current_agm_deadline(session, test_name, agm_ext_json, expected):
+    """Assert the date the AGM is due now."""
+    business = factory_business(
+        identifier='BC1234567', entity_type='BC', founding_date=datetime(2025, 6, 5, 19, tzinfo=UTC)
+    )
+
+    assert get_current_agm_deadline(business, agm_ext_json) == expected
+
+
+@pytest.mark.parametrize(
+    'test_name, agm_ext_json, expire_date, expected_duration, expected_total',
+    [
+        ('FIRST_EXT_WHOLE_MONTHS', {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False}, '2027-06-05', 6, 6),
+        ('FIRST_EXT_PART_MONTH', {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False}, '2027-03-20', 4, 4),
+        ('FIRST_EXT_LESS_THAN_A_MONTH',
+         {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False}, '2026-12-20', 1, 1),
+        ('FIRST_EXT_ONE_DAY', {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False}, '2026-12-06', 1, 1),
+        ('FIRST_EXT_PAST_12_MONTHS', {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False}, '2028-02-05', 14, 14),
+        ('MORE_EXT',
+         {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-06-01',
+          'expireDateCurrExt': '2027-03-01'}, '2027-09-01', 6, 12),
+        ('MORE_EXT_LESS_THAN_A_MONTH',
+         {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-06-01',
+          'expireDateCurrExt': '2027-03-01'}, '2027-03-15', 1, 7),
+        ('MORE_EXT_FROM_MONTH_END',
+         {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-11-15',
+          'expireDateCurrExt': '2027-06-30'}, '2027-12-31', 6, 12),
+        ('MORE_EXT_FROM_PART_MONTH',
+         {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-06-01',
+          'expireDateCurrExt': '2026-11-11'}, '2027-05-11', 6, 8),
+        ('MORE_EXT_FROM_PART_MONTH_LESS_THAN_A_MONTH',
+         {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-06-01',
+          'expireDateCurrExt': '2026-11-11'}, '2026-11-25', 1, 3),
+        ('MORE_EXT_AFTER_THE_MAXIMUM',
+         {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-06-01',
+          'expireDateCurrExt': '2027-09-01'}, '2027-11-15', 3, 15),
+    ]
+)
+def test_get_extension_to_date(session, test_name, agm_ext_json, expire_date, expected_duration, expected_total):
+    """Assert the extension that ends on a given date counts a part of a month as a whole month."""
+    business = factory_business(
+        identifier='BC1234567', entity_type='BC', founding_date=datetime(2025, 6, 5, 19, tzinfo=UTC)
+    )
+
+    assert get_extension_to_date(business, agm_ext_json, date.fromisoformat(expire_date)) == {
+        'extensionDuration': expected_duration,
+        'totalApprovedExt': expected_total,
+        'expireDateApprovedExt': expire_date
+    }
+
+
+@pytest.mark.parametrize(
+    'test_name, agm_ext_json, request_date',
+    [
+        ('FIRST_AGM', {'year': '2026', 'isFirstAgm': True, 'extReqForAgmYear': False}, '2026-12-05'),
+        ('SUBSEQUENT_AGM_END_OF_AGM_YEAR',
+         {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': False, 'prevAgmRefDate': '2025-11-15'}, '2026-12-31'),
+        ('MORE_EXT_FROM_MONTH_END',
+         {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-11-15',
+          'expireDateCurrExt': '2027-06-30'}, '2027-06-01'),
+        ('MORE_EXT_FROM_PART_MONTH',
+         {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-06-01',
+          'expireDateCurrExt': '2026-11-11'}, '2026-11-01'),
+        ('MORE_EXT_LESS_THAN_SIX_MONTHS_LEFT',
+         {'year': '2026', 'isFirstAgm': False, 'extReqForAgmYear': True, 'prevAgmRefDate': '2025-06-01',
+          'expireDateCurrExt': '2027-05-11'}, '2027-05-01'),
+    ]
+)
+def test_get_extension_to_date_matches_the_rules(session, test_name, agm_ext_json, request_date):
+    """Assert the date the rules grant gives back the months the rules grant."""
+    business = factory_business(
+        identifier='BC1234567', entity_type='BC', founding_date=datetime(2025, 6, 5, 19, tzinfo=UTC)
+    )
+    eligibility = get_agm_extension_eligibility(business, agm_ext_json, date.fromisoformat(request_date))
+    assert eligibility['eligible']
+
+    extension = get_extension_to_date(
+        business, agm_ext_json, date.fromisoformat(eligibility['expireDateApprovedExt']))
+
+    assert extension == {key: eligibility[key] for key in extension}

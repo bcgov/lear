@@ -12,14 +12,23 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """API endpoints for retrieving review data."""
+import copy
+from datetime import date
 from http import HTTPStatus
 
 from flask import current_app, g, jsonify, request
 from flask_cors import cross_origin
 
-from business_model.models import Filing, Review, ReviewResult, ReviewStatus, User, UserRoles
+from business_common.utils.legislation_datetime import LegislationDatetime
+from business_model.models import Business, Filing, Review, ReviewResult, ReviewStatus, User, UserRoles
 from legal_api.services import namex
 from legal_api.services.event_publisher import publish_to_queue
+from legal_api.services.filings.validations.agm_extension import (
+    get_agm_extension_eligibility,
+    get_current_agm_deadline,
+    get_eligibility_failures,
+    get_extension_to_date,
+)
 from legal_api.utils.auth import jwt
 
 from .bp import bp_admin
@@ -116,39 +125,45 @@ def save_review(review_id: int):
     Current review status -> Allowable review status
     AWAITING_REVIEW/RESUBMITTED -> CHANGE_REQUESTED/APPROVED/REJECTED
     CHANGE_REQUESTED/APPROVED/REJECTED -> No changes allowed
+
+    AGM Extension
+    AWAITING_REVIEW -> APPROVED/REJECTED
+    REJECTED -> APPROVED
+    APPROVED -> No changes allowed
     """
     user = User.get_or_create_user_by_jwt(g.jwt_oidc_token_info)
-    if review := Review.find_by_id(review_id):
-        if review.status not in [ReviewStatus.AWAITING_REVIEW, ReviewStatus.RESUBMITTED]:
-            return jsonify({"message": "No changes allowed."}), HTTPStatus.BAD_REQUEST
-    else:
+    if not (review := Review.find_by_id(review_id)):
         return jsonify({"message": "Review not found."}), HTTPStatus.NOT_FOUND
 
-    json_input = request.get_json()
-    if status := json_input.get("status"):
-        if not ((status := ReviewStatus[status]) and
-                (status in [ReviewStatus.CHANGE_REQUESTED,
-                            ReviewStatus.APPROVED,
-                            ReviewStatus.REJECTED])):
-            return jsonify({"message": "Invalid Status."}), HTTPStatus.BAD_REQUEST
-
-    else:
-        return jsonify({"message": "Status is required."}), HTTPStatus.BAD_REQUEST
-
-    comment = json_input.get("comment")
-    if (status in [ReviewStatus.CHANGE_REQUESTED, ReviewStatus.REJECTED]
-            and not comment):
-        return jsonify({"message": "Comment is required."}), HTTPStatus.BAD_REQUEST
-
     filing = Filing.find_by_id(review.filing_id)
+    business = Business.find_by_internal_id(filing.business_id)
+    is_agm_extension = filing.filing_type == Filing.FILINGS["agmExtension"]["name"]
+
+    json_input = request.get_json()
+    if message := get_decision_error(review, json_input, is_agm_extension):
+        return jsonify({"message": message}), HTTPStatus.BAD_REQUEST
+    status = ReviewStatus[json_input["status"]]
+
+    approved_extension = None
+    if is_agm_extension and status == ReviewStatus.APPROVED:
+        approved_extension, message = get_approved_agm_extension(
+            review, filing, business, json_input.get("agmExtensionDate"))
+        if message:
+            return jsonify({"message": message}), HTTPStatus.BAD_REQUEST
 
     review_result = ReviewResult()
     review_result.reviewer_id = user.id
     review_result.status = status
-    review_result.comments = comment
+    review_result.comments = json_input.get("comment")
     review.review_results.append(review_result)
     review.status = status
     review.save()
+
+    if approved_extension:
+        # the request has an invoice, so it is locked and the approved extension is written past the lock
+        filing_json = copy.deepcopy(filing.filing_json)
+        filing_json["filing"]["agmExtension"].update(approved_extension)
+        filing._filing_json = filing_json  # pylint: disable=protected-access;
 
     status_mapping = {
         ReviewStatus.CHANGE_REQUESTED: Filing.Status.CHANGE_REQUESTED.value,
@@ -157,17 +172,87 @@ def save_review(review_id: int):
     }
     filing.set_review_decision(status_mapping[status])
 
+    if is_agm_extension and filing.status == Filing.Status.PAID.value:
+        # the invoice was paid while the request was held, so the approved request goes to the filer from here;
+        # one whose payment is not in yet is PENDING and is sent on when that payment is
+        publish_to_queue(
+            data={"filingMessage": {"filingIdentifier": filing.id}},
+            subject=current_app.config.get("BUSINESS_FILER_TOPIC"),
+            identifier=business.identifier,
+            event_type=None,
+            message_id=None,
+            is_wrapped=False
+        )
+
     # emailer notification
     publish_to_queue(
-        data={"email": {"filingId": filing.id, "type": filing.filing_type, "option": filing.status}},
+        data={"email": {"filingId": filing.id, "type": filing.filing_type, "option": status.name}},
         subject=current_app.config.get("BUSINESS_EMAILER_TOPIC"),
-        identifier=None,  # todo: when new review types are added if they have business, add business identifier here
+        identifier=business.identifier if business else None,
         event_type=None,
         message_id=None,
         is_wrapped=False
     )
 
     return jsonify({"message": "Review saved."}), HTTPStatus.CREATED
+
+
+def get_decision_error(review: Review, json_input: dict, is_agm_extension: bool) -> str | None:
+    """Return why the decision cannot be saved, or None when it can."""
+    open_statuses = [ReviewStatus.AWAITING_REVIEW, ReviewStatus.RESUBMITTED]
+    decisions = [ReviewStatus.CHANGE_REQUESTED, ReviewStatus.APPROVED, ReviewStatus.REJECTED]
+    if is_agm_extension:
+        # staff approve or decline the request, and a declined request can still be approved
+        open_statuses.append(ReviewStatus.REJECTED)
+        decisions.remove(ReviewStatus.CHANGE_REQUESTED)
+
+    if review.status not in open_statuses:
+        return "No changes allowed."
+
+    if not (status := json_input.get("status")):
+        return "Status is required."
+    if (status := ReviewStatus[status]) not in decisions:
+        return "Invalid Status."
+    if review.status == ReviewStatus.REJECTED and status != ReviewStatus.APPROVED:
+        return "No changes allowed."
+
+    if status in [ReviewStatus.CHANGE_REQUESTED, ReviewStatus.REJECTED] and not json_input.get("comment"):
+        return "Comment is required."
+
+    return None
+
+
+def get_approved_agm_extension(review: Review, filing: Filing, business: Business,
+                               extension_date: str | None) -> tuple[dict | None, str | None]:
+    """Return the extension an approval grants or, when the request cannot be approved as sent, the reason.
+
+    With an extension date the AGM is extended to that date. Without one the request gets the extension the rules
+    grant, so staff have to pick the date when the rules grant nothing, when the company is no longer in good
+    standing or when a declined request is approved.
+    """
+    agm_extension = filing.filing_json["filing"]["agmExtension"]
+    if extension_date:
+        try:
+            expire_date = date.fromisoformat(extension_date)
+        except (TypeError, ValueError):
+            return None, "AGM extension date must be a valid date (YYYY-MM-DD)."
+        if expire_date <= get_current_agm_deadline(business, agm_extension):
+            return None, "AGM extension date must be after the current AGM deadline."
+        return get_extension_to_date(business, agm_extension, expire_date), None
+
+    reasons = []
+    if review.status != ReviewStatus.REJECTED:
+        # the rules run on the day of the request, so one made on time is not late because it waited for staff
+        request_date = LegislationDatetime.as_legislation_timezone(review.submission_date).date()
+        eligibility = get_agm_extension_eligibility(business, agm_extension, request_date)
+        reasons = [failure["error"] for failure in get_eligibility_failures(filing.filing_json, eligibility)]
+        if not business.good_standing:
+            reasons.append("Company is not in good standing.")
+        if not reasons:
+            return {key: eligibility[key]
+                    for key in ("extensionDuration", "totalApprovedExt", "expireDateApprovedExt")}, None
+
+    return None, " ".join(["AGM extension date is required.", *reasons])
 
 
 @bp_admin.route("/reviews/<int:review_id>", methods=["GET"])

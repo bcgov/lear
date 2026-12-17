@@ -17,7 +17,8 @@
 Test-Suite to ensure that admin/reviews endpoints are working as expected.
 """
 import copy
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+import datedelta
 import pytest
 from http import HTTPStatus
 
@@ -28,7 +29,7 @@ from business_model.models import Business, Filing, RegistrationBootstrap, Revie
 from legal_api.services.authz import BASIC_USER, STAFF_ROLE
 
 from tests.unit.models import factory_business, factory_filing
-from tests.unit.services.utils import create_header
+from tests.unit.services.utils import create_header, helper_create_jwt, mock_new_feature
 
 
 def create_reviews(no_of_reviews=1):
@@ -86,6 +87,73 @@ def create_agm_extension_review(identifier):
     review.save()
 
     return review
+
+
+def submit_agm_extension_request(client, jwt, mocker, requests_mock, monkeypatch, identifier,
+                                 founded_years_ago=1, is_paid=True):
+    """Return the business, filing and review of an AGM Extension request for the first AGM, held for staff.
+
+    A business founded a year ago can still ask for an extension; one founded two years ago is too late.
+    """
+    now = datetime.now(UTC)
+    business = factory_business(identifier,
+                                founding_date=datetime(now.year - founded_years_ago, now.month, 1, 19, tzinfo=UTC),
+                                last_ar_date=now - datedelta.datedelta(months=1),
+                                entity_type=Business.LegalTypes.COMP.value)
+    filing_json = copy.deepcopy(FILING_HEADER)
+    filing_json['filing']['header']['name'] = 'agmExtension'
+    filing_json['filing']['business']['identifier'] = identifier
+    filing_json['filing']['business']['legalType'] = Business.LegalTypes.COMP.value
+    filing_json['filing']['agmExtension'] = {'year': str(now.year), 'isFirstAgm': True, 'extReqForAgmYear': False}
+
+    mock_new_feature(monkeypatch, 'agmExtensionStaffReview', True)
+    mocker.patch('legal_api.resources.v2.business.business_filings.business_filings.publish_to_queue',
+                 return_value=None)
+    requests_mock.post(current_app.config.get('PAYMENT_SVC_URL'),
+                       json={'id': 21322, 'statusCode': 'COMPLETED', 'isPaymentActionRequired': False},
+                       status_code=HTTPStatus.CREATED)
+    requests_mock.get(f"{current_app.config.get('AUTH_SVC_URL')}/entities/{identifier}",
+                      json={'contacts': [{'email': 'contact@example.com'}]})
+
+    rv = client.post(f'/api/v2/businesses/{identifier}/filings',
+                     json=filing_json,
+                     headers=create_header(jwt, [STAFF_ROLE], identifier))
+    assert rv.status_code == HTTPStatus.CREATED
+    filing = Filing.find_by_id(rv.json['filing']['header']['filingId'])
+    assert filing.status == Filing.Status.AWAITING_REVIEW.value
+
+    if is_paid:
+        # the pay queue records the payment of a held request and leaves its status for staff to decide
+        filing.payment_completion_date = datetime.now(UTC)
+        filing.save()
+        assert filing.status == Filing.Status.AWAITING_REVIEW.value
+
+    return business, filing, Review.get_review(filing.id)
+
+
+def first_agm_deadline(founded_years_ago=1):
+    """Return the date the first AGM is due for the business of submit_agm_extension_request."""
+    now = datetime.now(UTC)
+    return date(now.year - founded_years_ago, now.month, 1) + datedelta.datedelta(months=18)
+
+
+def reviewer_header(jwt):
+    """Return the header of a staff user who is not the one who submitted the request."""
+    token = helper_create_jwt(jwt, roles=[STAFF_ROLE], username='reviewer',
+                              extra_claims={'sub': 'a-different-staff-user', 'idp_userid': '456'})
+    return {'content-type': 'application/json', 'Authorization': 'Bearer ' + token}
+
+
+def filer_message(filing, identifier):
+    return {'data': {'filingMessage': {'filingIdentifier': filing.id}},
+            'subject': current_app.config.get('BUSINESS_FILER_TOPIC'),
+            'identifier': identifier, 'event_type': None, 'message_id': None, 'is_wrapped': False}
+
+
+def email_message(filing, identifier, status):
+    return {'data': {'email': {'filingId': filing.id, 'type': 'agmExtension', 'option': status.name}},
+            'subject': current_app.config.get('BUSINESS_EMAILER_TOPIC'),
+            'identifier': identifier, 'event_type': None, 'message_id': None, 'is_wrapped': False}
 
 
 def create_nr_data(no_of_reviews):
@@ -318,8 +386,8 @@ def test_save_review(app, session, client, jwt, mocker, status, comment):
     filing = Filing.find_by_id(review.filing_id)
     assert filing.status == status_mapping[status]
 
-    mock_publish.assert_called_with(
-        data=mocker.ANY, # for the payload parameter
+    mock_publish.assert_called_once_with(
+        data={'email': {'filingId': filing.id, 'type': 'continuationIn', 'option': status_mapping[status]}},
         subject=current_app.config.get('BUSINESS_EMAILER_TOPIC'),  # for the subject parameter,
         identifier=None,
         event_type=None,
@@ -376,3 +444,275 @@ def test_save_no_review_validation(app, session, client, jwt):
                      headers=create_header(jwt, [STAFF_ROLE], 'user'))
     assert rv.status_code == HTTPStatus.NOT_FOUND
     assert rv.json['message'] == 'Review not found.'
+
+
+@pytest.mark.parametrize('test_name, is_paid, expected_filing_status', [
+    ('PAID_WHILE_HELD', True, Filing.Status.PAID.value),
+    ('PAYMENT_NOT_IN_YET', False, Filing.Status.PENDING.value),
+])
+def test_approve_agm_extension(session, client, jwt, mocker, requests_mock, monkeypatch, mock_bearer_token,
+                               test_name, is_paid, expected_filing_status):
+    """Assert that an approved AGM Extension request goes to the filer once it is paid."""
+    identifier = 'BC1234567'
+    _, filing, review = submit_agm_extension_request(client, jwt, mocker, requests_mock, monkeypatch, identifier,
+                                                     is_paid=is_paid)
+    submitter_id = filing.submitter_id
+    submitter_roles = filing.submitter_roles
+    payment_completion_date = filing.payment_completion_date
+    mock_publish = mocker.patch('legal_api.resources.v2.admin.reviews.publish_to_queue', return_value=None)
+
+    rv = client.post(f'/api/v2/admin/reviews/{review.id}',
+                     json={'status': ReviewStatus.APPROVED.name},
+                     headers=reviewer_header(jwt))
+
+    assert rv.status_code == HTTPStatus.CREATED
+    review = Review.find_by_id(review.id)
+    assert review.status == ReviewStatus.APPROVED
+    results = review.review_results.all()
+    assert [result.status for result in results] == [ReviewStatus.APPROVED]
+
+    filing = Filing.find_by_id(filing.id)
+    assert filing.status == expected_filing_status
+    # the request stays the submitter's and its payment date is the one the pay queue recorded
+    assert results[0].reviewer_id != submitter_id
+    assert filing.submitter_id == submitter_id
+    assert filing.submitter_roles == submitter_roles
+    assert filing.payment_completion_date == payment_completion_date
+    assert filing.filing_json['filing']['agmExtension'] == {
+        'year': str(datetime.now(UTC).year), 'isFirstAgm': True, 'extReqForAgmYear': False,
+        'extensionDuration': 6, 'totalApprovedExt': 6,
+        'expireDateApprovedExt': (first_agm_deadline() + datedelta.datedelta(months=6)).isoformat()
+    }
+
+    expected_messages = [email_message(filing, identifier, ReviewStatus.APPROVED)]
+    if is_paid:
+        expected_messages.insert(0, filer_message(filing, identifier))
+    assert [call.kwargs for call in mock_publish.call_args_list] == expected_messages
+
+
+@pytest.mark.parametrize('test_name, submitted_utc_hour, expected_code', [
+    # 03:00 UTC on the day after the deadline is still the evening of the deadline in Pacific time
+    ('ON_THE_DEADLINE_IN_PACIFIC_TIME', 3, HTTPStatus.CREATED),
+    ('THE_DAY_AFTER_THE_DEADLINE', 18, HTTPStatus.BAD_REQUEST),
+])
+def test_approve_agm_extension_by_request_day(session, client, jwt, mocker, requests_mock, monkeypatch,
+                                              mock_bearer_token, test_name, submitted_utc_hour, expected_code):
+    """Assert that the rules run on the day the request was made in Pacific time, not on the day staff decide."""
+    identifier = 'BC1234567'
+    # the first AGM of a business founded two years ago was due six months ago
+    _, filing, review = submit_agm_extension_request(client, jwt, mocker, requests_mock, monkeypatch, identifier,
+                                                     founded_years_ago=2)
+    deadline = first_agm_deadline(founded_years_ago=2)
+    review.submission_date = (datetime(deadline.year, deadline.month, deadline.day, tzinfo=UTC)
+                              + timedelta(days=1, hours=submitted_utc_hour))
+    review.save()
+    held_request = copy.deepcopy(filing.filing_json)
+    mocker.patch('legal_api.resources.v2.admin.reviews.publish_to_queue', return_value=None)
+
+    rv = client.post(f'/api/v2/admin/reviews/{review.id}',
+                     json={'status': ReviewStatus.APPROVED.name},
+                     headers=create_header(jwt, [STAFF_ROLE], 'user'))
+
+    assert rv.status_code == expected_code
+    filing = Filing.find_by_id(filing.id)
+    if expected_code == HTTPStatus.CREATED:
+        assert filing.filing_json['filing']['agmExtension'] == {
+            **held_request['filing']['agmExtension'],
+            'extensionDuration': 6, 'totalApprovedExt': 6,
+            'expireDateApprovedExt': (deadline + datedelta.datedelta(months=6)).isoformat()
+        }
+    else:
+        assert rv.json['message'] == ('AGM extension date is required. '
+                                      'Allotted period to request extension has expired.')
+        assert filing.filing_json == held_request
+
+
+@pytest.mark.parametrize('test_name, founded_years_ago, in_good_standing, past_deadline, expected_months', [
+    ('SHORTER_THAN_THE_RULES_GRANT', 1, True, {'months': 3}, 3),
+    ('LONGER_THAN_THE_RULES_GRANT', 1, True, {'months': 9}, 9),
+    ('LESS_THAN_A_MONTH', 1, True, {'days': 14}, 1),
+    ('PART_OF_A_MONTH', 1, True, {'months': 2, 'days': 14}, 3),
+    ('TOO_LATE', 2, True, {'months': 8}, 8),
+    ('NOT_IN_GOOD_STANDING', 1, False, {'months': 6}, 6),
+])
+def test_approve_agm_extension_to_a_date(session, client, jwt, mocker, requests_mock, monkeypatch, mock_bearer_token,
+                                         test_name, founded_years_ago, in_good_standing, past_deadline,
+                                         expected_months):
+    """Assert that staff can approve an AGM Extension request to the date they pick, whatever the rules grant."""
+    identifier = 'BC1234567'
+    business, filing, review = submit_agm_extension_request(client, jwt, mocker, requests_mock, monkeypatch,
+                                                            identifier, founded_years_ago)
+    if not in_good_standing:
+        business.last_ar_date = datetime.now(UTC) - datedelta.datedelta(years=2)
+        business.save()
+    extension_date = first_agm_deadline(founded_years_ago) + datedelta.datedelta(**past_deadline)
+    mock_publish = mocker.patch('legal_api.resources.v2.admin.reviews.publish_to_queue', return_value=None)
+
+    rv = client.post(f'/api/v2/admin/reviews/{review.id}',
+                     json={'status': ReviewStatus.APPROVED.name, 'agmExtensionDate': extension_date.isoformat()},
+                     headers=create_header(jwt, [STAFF_ROLE], 'user'))
+
+    assert rv.status_code == HTTPStatus.CREATED
+    assert Review.find_by_id(review.id).status == ReviewStatus.APPROVED
+    filing = Filing.find_by_id(filing.id)
+    assert filing.status == Filing.Status.PAID.value
+    agm_extension = filing.filing_json['filing']['agmExtension']
+    assert agm_extension['expireDateApprovedExt'] == extension_date.isoformat()
+    # a part of a month counts as a whole month
+    assert agm_extension['extensionDuration'] == expected_months
+    assert agm_extension['totalApprovedExt'] == expected_months
+    assert [call.kwargs for call in mock_publish.call_args_list] == [
+        filer_message(filing, identifier), email_message(filing, identifier, ReviewStatus.APPROVED)
+    ]
+
+
+@pytest.mark.parametrize('test_name, founded_years_ago, in_good_standing, data, message', [
+    ('TOO_LATE', 2, True, {'status': 'APPROVED'},
+     'AGM extension date is required. Allotted period to request extension has expired.'),
+    ('NOT_IN_GOOD_STANDING', 1, False, {'status': 'APPROVED'},
+     'AGM extension date is required. Company is not in good standing.'),
+    ('TOO_LATE_AND_NOT_IN_GOOD_STANDING', 2, False, {'status': 'APPROVED'},
+     'AGM extension date is required. Allotted period to request extension has expired. '
+     'Company is not in good standing.'),
+    ('DATE_IN_ANOTHER_FORMAT', 1, True, {'status': 'APPROVED', 'agmExtensionDate': '31/12/2030'},
+     'AGM extension date must be a valid date (YYYY-MM-DD).'),
+    ('DATE_NOT_A_STRING', 1, True, {'status': 'APPROVED', 'agmExtensionDate': 20301231},
+     'AGM extension date must be a valid date (YYYY-MM-DD).'),
+    ('DATE_ON_THE_DEADLINE', 1, True, {'status': 'APPROVED', 'agmExtensionDate': 'DEADLINE'},
+     'AGM extension date must be after the current AGM deadline.'),
+    ('CHANGE_REQUESTED', 1, True, {'status': 'CHANGE_REQUESTED', 'comment': 'Upload all documents'},
+     'Invalid Status.'),
+    ('DECLINED_WITHOUT_A_COMMENT', 1, True, {'status': 'REJECTED'}, 'Comment is required.'),
+    ('NO_STATUS', 1, True, {'comment': 'all docs'}, 'Status is required.'),
+])
+def test_save_agm_extension_review_validation(session, client, jwt, mocker, requests_mock, monkeypatch,
+                                              mock_bearer_token, test_name, founded_years_ago, in_good_standing,
+                                              data, message):
+    """Assert that a decision that cannot be saved leaves the AGM Extension request held."""
+    identifier = 'BC1234567'
+    business, filing, review = submit_agm_extension_request(client, jwt, mocker, requests_mock, monkeypatch,
+                                                            identifier, founded_years_ago)
+    if not in_good_standing:
+        business.last_ar_date = datetime.now(UTC) - datedelta.datedelta(years=2)
+        business.save()
+    if data.get('agmExtensionDate') == 'DEADLINE':
+        data = {**data, 'agmExtensionDate': first_agm_deadline(founded_years_ago).isoformat()}
+    held_request = copy.deepcopy(filing.filing_json)
+    mock_publish = mocker.patch('legal_api.resources.v2.admin.reviews.publish_to_queue', return_value=None)
+
+    rv = client.post(f'/api/v2/admin/reviews/{review.id}',
+                     json=data,
+                     headers=create_header(jwt, [STAFF_ROLE], 'user'))
+
+    assert rv.status_code == HTTPStatus.BAD_REQUEST
+    assert rv.json['message'] == message
+    review = Review.find_by_id(review.id)
+    assert review.status == ReviewStatus.AWAITING_REVIEW
+    assert review.review_results.all() == []
+    filing = Filing.find_by_id(filing.id)
+    assert filing.status == Filing.Status.AWAITING_REVIEW.value
+    assert filing.filing_json == held_request
+    mock_publish.assert_not_called()
+
+
+def test_decline_agm_extension(session, client, jwt, mocker, requests_mock, monkeypatch, mock_bearer_token):
+    """Assert that a declined AGM Extension request is rejected and is not sent to the filer."""
+    identifier = 'BC1234567'
+    _, filing, review = submit_agm_extension_request(client, jwt, mocker, requests_mock, monkeypatch, identifier)
+    held_request = copy.deepcopy(filing.filing_json)
+    mock_publish = mocker.patch('legal_api.resources.v2.admin.reviews.publish_to_queue', return_value=None)
+
+    rv = client.post(f'/api/v2/admin/reviews/{review.id}',
+                     json={'status': ReviewStatus.REJECTED.name, 'comment': 'The AGM was already held.'},
+                     headers=create_header(jwt, [STAFF_ROLE], 'user'))
+
+    assert rv.status_code == HTTPStatus.CREATED
+    review = Review.find_by_id(review.id)
+    assert review.status == ReviewStatus.REJECTED
+    results = review.review_results.all()
+    assert [(result.status, result.comments) for result in results] == [
+        (ReviewStatus.REJECTED, 'The AGM was already held.')
+    ]
+    filing = Filing.find_by_id(filing.id)
+    assert filing.status == Filing.Status.REJECTED.value
+    assert filing.filing_json == held_request
+    assert [call.kwargs for call in mock_publish.call_args_list] == [
+        email_message(filing, identifier, ReviewStatus.REJECTED)
+    ]
+
+
+def test_approve_declined_agm_extension(session, client, jwt, mocker, requests_mock, monkeypatch, mock_bearer_token):
+    """Assert that a declined AGM Extension request can be approved to a date staff pick, and only that."""
+    identifier = 'BC1234567'
+    _, filing, review = submit_agm_extension_request(client, jwt, mocker, requests_mock, monkeypatch, identifier)
+    mock_publish = mocker.patch('legal_api.resources.v2.admin.reviews.publish_to_queue', return_value=None)
+    headers = create_header(jwt, [STAFF_ROLE], 'user')
+    rv = client.post(f'/api/v2/admin/reviews/{review.id}',
+                     json={'status': ReviewStatus.REJECTED.name, 'comment': 'The AGM was already held.'},
+                     headers=headers)
+    assert rv.status_code == HTTPStatus.CREATED
+    mock_publish.reset_mock()
+
+    # the request passes the rules, but a decline is only changed to the date staff pick
+    for data, message in [
+        ({'status': ReviewStatus.APPROVED.name}, 'AGM extension date is required.'),
+        ({'status': ReviewStatus.REJECTED.name, 'comment': 'Declined again.'}, 'No changes allowed.'),
+    ]:
+        rv = client.post(f'/api/v2/admin/reviews/{review.id}', json=data, headers=headers)
+        assert rv.status_code == HTTPStatus.BAD_REQUEST
+        assert rv.json['message'] == message
+    assert Review.find_by_id(review.id).status == ReviewStatus.REJECTED
+    assert Filing.find_by_id(filing.id).status == Filing.Status.REJECTED.value
+    mock_publish.assert_not_called()
+
+    extension_date = first_agm_deadline() + datedelta.datedelta(months=4)
+    rv = client.post(f'/api/v2/admin/reviews/{review.id}',
+                     json={'status': ReviewStatus.APPROVED.name, 'agmExtensionDate': extension_date.isoformat()},
+                     headers=headers)
+
+    assert rv.status_code == HTTPStatus.CREATED
+    review = Review.find_by_id(review.id)
+    assert review.status == ReviewStatus.APPROVED
+    # the decline stays on the record
+    results = sorted(review.review_results.all(), key=lambda result: result.id)
+    assert [(result.status, result.comments) for result in results] == [
+        (ReviewStatus.REJECTED, 'The AGM was already held.'), (ReviewStatus.APPROVED, None)
+    ]
+    filing = Filing.find_by_id(filing.id)
+    assert filing.status == Filing.Status.PAID.value
+    agm_extension = filing.filing_json['filing']['agmExtension']
+    assert agm_extension['expireDateApprovedExt'] == extension_date.isoformat()
+    assert agm_extension['extensionDuration'] == 4
+    assert agm_extension['totalApprovedExt'] == 4
+    assert [call.kwargs for call in mock_publish.call_args_list] == [
+        filer_message(filing, identifier), email_message(filing, identifier, ReviewStatus.APPROVED)
+    ]
+
+
+@pytest.mark.parametrize('data', [
+    {'status': ReviewStatus.APPROVED.name},
+    {'status': ReviewStatus.APPROVED.name, 'agmExtensionDate': '2030-12-31'},
+    {'status': ReviewStatus.REJECTED.name, 'comment': 'The AGM was already held.'},
+])
+def test_approved_agm_extension_not_changed(session, client, jwt, mocker, requests_mock, monkeypatch,
+                                            mock_bearer_token, data):
+    """Assert that an approved AGM Extension request takes no other decision."""
+    identifier = 'BC1234567'
+    _, filing, review = submit_agm_extension_request(client, jwt, mocker, requests_mock, monkeypatch, identifier)
+    mock_publish = mocker.patch('legal_api.resources.v2.admin.reviews.publish_to_queue', return_value=None)
+    headers = create_header(jwt, [STAFF_ROLE], 'user')
+    rv = client.post(f'/api/v2/admin/reviews/{review.id}', json={'status': ReviewStatus.APPROVED.name},
+                     headers=headers)
+    assert rv.status_code == HTTPStatus.CREATED
+    approved_request = copy.deepcopy(Filing.find_by_id(filing.id).filing_json)
+    mock_publish.reset_mock()
+
+    rv = client.post(f'/api/v2/admin/reviews/{review.id}', json=data, headers=headers)
+
+    assert rv.status_code == HTTPStatus.BAD_REQUEST
+    assert rv.json['message'] == 'No changes allowed.'
+    assert Review.find_by_id(review.id).status == ReviewStatus.APPROVED
+    filing = Filing.find_by_id(filing.id)
+    assert filing.status == Filing.Status.PAID.value
+    assert filing.filing_json == approved_request
+    mock_publish.assert_not_called()
