@@ -811,40 +811,32 @@ def test_find_stale_ids_flags_party_ids_not_on_the_business(session):
                      'courtOrders': []}
 
 
-@pytest.mark.parametrize('test_name,filing_type,role,ceased,expect_stale', [
-    ('cod-active-director', 'changeOfDirectors', 'director', False, False),
-    ('cod-ceased-director', 'changeOfDirectors', 'director', True, True),
-    ('cod-non-director', 'changeOfDirectors', 'custodian', False, True),
-    ('rid-active-director', 'reviewImportedData', 'director', False, False),
-    ('rid-ceased-director', 'reviewImportedData', 'director', True, True),
-    ('correction-ceased-director', 'correction', 'director', True, False),
-    ('correction-non-director', 'correction', 'custodian', False, False),
+@pytest.mark.parametrize('test_name,filing_type,role,ceased,effective_days_ago,expect_stale', [
+    ('cod-active-director', 'changeOfDirectors', 'director', False, None, False),
+    ('cod-ceased-director', 'changeOfDirectors', 'director', True, None, True),
+    ('cod-director-ceased-after-effective-date', 'changeOfDirectors', 'director', True, 60, False),
+    ('cod-non-director', 'changeOfDirectors', 'custodian', False, None, True),
+    ('rid-active-director', 'reviewImportedData', 'director', False, None, False),
+    ('rid-ceased-director', 'reviewImportedData', 'director', True, None, True),
+    ('rid-director-ceased-after-effective-date', 'reviewImportedData', 'director', True, 60, True),
+    ('correction-ceased-director', 'correction', 'director', True, None, False),
+    ('correction-non-director', 'correction', 'custodian', False, None, False),
 ])
-def test_find_stale_ids_party_liveness_by_filing_type(session, test_name, filing_type, role, ceased, expect_stale):
-    """Assert director-only filers check active directors while other filings check existence."""
+def test_find_stale_ids_party_liveness_by_filing_type(session, test_name, filing_type, role, ceased,
+                                                       effective_days_ago, expect_stale):
+    """Assert director-only filers check directors active on the effective date; other filings check existence."""
     business = factory_business(IDENTIFIER, entity_type='BC')
     person, _ = _add_party(business, 'Jane', 'Smith', role=role,
-                           cessation_date=datetime.now(UTC) if ceased else None)
+                           cessation_date=datetime.now(UTC) - timedelta(days=30) if ceased else None)
     body_key = {'changeOfDirectors': 'directors', 'reviewImportedData': 'relationships'}.get(filing_type, 'parties')
     filing_json = _filing_json(filing_type, {body_key: [_draft_director(person.id, 'Jane', 'Smith', 'Victoria')]})
+    if effective_days_ago is not None:
+        effective_date = datetime.now(UTC) - timedelta(days=effective_days_ago)
+        filing_json['filing']['header']['effectiveDate'] = effective_date.isoformat()
 
     stale = DraftRebaseService.find_stale_ids(business, filing_json)
 
     assert stale['parties'] == ([person.id] if expect_stale else [])
-
-
-def test_find_stale_ids_cod_back_dated_keeps_director_ceased_after_effective_date(session):
-    """Assert a back-dated changeOfDirectors draft may reference a director ceased after its effective date."""
-    business = factory_business(IDENTIFIER, entity_type='BC')
-    person, _ = _add_party(business, 'Jane', 'Smith', cessation_date=datetime.now(UTC) - timedelta(days=30))
-    filing_json = _filing_json('changeOfDirectors',
-                               {'directors': [_draft_director(person.id, 'Jane', 'Smith', 'Victoria')]})
-
-    filing_json['filing']['header']['effectiveDate'] = (datetime.now(UTC) - timedelta(days=60)).isoformat()
-    assert DraftRebaseService.find_stale_ids(business, filing_json)['parties'] == []
-
-    filing_json['filing']['header']['effectiveDate'] = datetime.now(UTC).isoformat()
-    assert DraftRebaseService.find_stale_ids(business, filing_json)['parties'] == [person.id]
 
 
 def test_find_stale_ids_checks_alias_and_resolution_rows(session):

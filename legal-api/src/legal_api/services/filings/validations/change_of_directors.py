@@ -20,6 +20,7 @@ from business_common.utils.datetime import date, datetime
 from business_common.utils.legislation_datetime import LegislationDatetime
 from business_common.utils.relationship_director import map_relationship_actions
 from business_model.models import Address, Business, Filing, PartyRole
+from legal_api.core.utils import header_effective_date_leg
 from legal_api.errors import Error
 from legal_api.services import flags
 from legal_api.services.filings.validations.common_validations import (
@@ -85,18 +86,6 @@ def get_cod_date_bounds(business: Business) -> tuple[date, date]:
 
     today_leg = LegislationDatetime.datenow()
     return earliest_allowed_date_leg, today_leg
-
-
-def get_cod_effective_date_leg(cod: dict) -> date:
-    """Return the filing's effective date in the legislation timezone, or today when it is missing or invalid.
-
-    validate_effective_date reports a missing or invalid effective date.
-    """
-    try:
-        effective_datetime_utc = datetime.fromisoformat(cod["filing"]["header"]["effectiveDate"])
-    except (KeyError, TypeError, ValueError):
-        return LegislationDatetime.datenow()
-    return LegislationDatetime.as_legislation_timezone(effective_datetime_utc).date()
 
 
 def _get_directors_as_of(business: Business, effective_date_leg: date) -> dict[int, PartyRole]:
@@ -312,7 +301,7 @@ def validate_directors_ids(business: Business, cod: dict) -> list:
             continue
 
         if directors_as_of is None:
-            directors_as_of = _get_directors_as_of(business, get_cod_effective_date_leg(cod))
+            directors_as_of = _get_directors_as_of(business, header_effective_date_leg(cod))
         if party_id not in directors_as_of:
             msg.append({
                 "error": babel("Director id does not match a director active on the effective date."),
@@ -436,7 +425,7 @@ def validate_cod_relationships(business: Business, cod: dict) -> list:
     msg = []
 
     min_date, _today = get_cod_date_bounds(business)
-    effective_date_leg = get_cod_effective_date_leg(cod)
+    effective_date_leg = header_effective_date_leg(cod)
     msg.extend(validate_relationships(business,
                                       cod,
                                       "changeOfDirectors",
