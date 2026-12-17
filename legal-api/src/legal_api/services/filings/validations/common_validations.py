@@ -812,8 +812,7 @@ def validate_relationships( # noqa: PLR0913
     party_path = f"/filing/{filing_type}/relationships"
 
     # get relevant parties for the business
-    # Use None end_date when correcting cessation date: skip comparison with existing value.
-    as_of_date = (as_of_date or datetime.now(tz=UTC).date()) if filing_type != "correction" else None
+    as_of_date = _relationships_as_of_date(filing_type, as_of_date)
     party_roles: list[PartyRole] = []
     for role_type in role_types:
         if roles := PartyRole.get_party_roles(business.id, as_of_date, role_type.value):
@@ -840,6 +839,16 @@ def validate_relationships( # noqa: PLR0913
 
     msg.extend(validate_parties_addresses(filing_json, filing_type, "relationships"))
     return msg
+
+
+def _relationships_as_of_date(filing_type: str, as_of_date: date | None) -> date | None:
+    """Return the date existing relationships must be active on: today unless given.
+
+    None when correcting a cessation date: skip comparison with the existing value.
+    """
+    if filing_type == "correction":
+        return None
+    return as_of_date or datetime.now(tz=UTC).date()
 
 
 def _get_relationship_entity_values(party: dict) -> tuple[str, str, str, str, str, str]:

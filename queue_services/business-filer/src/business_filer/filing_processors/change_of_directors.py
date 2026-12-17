@@ -72,6 +72,13 @@ def _update_director_using_name(director: dict, business_id: int):
             update_director(director=current_director, new_info=director)
             break    
 
+def _effective_date_leg(application_date: date | datetime) -> date:
+    """Return the filing's effective date as a legislation date; a bare date is taken as is."""
+    if isinstance(application_date, datetime):
+        return LegislationDatetime.as_legislation_timezone(application_date).date()
+    return application_date
+
+
 def _is_active_on(director_role: PartyRole, effective_date: date) -> bool:
     """Return True if the director role has not ceased on or before the given date."""
     return director_role.cessation_date is None or director_role.cessation_date.date() > effective_date
@@ -114,7 +121,7 @@ def process(business: Business, filing_rec: Filing, filing_meta: FilingMeta):  #
         return
 
     business.last_cod_date = filing_meta.application_date
-    effective_date = LegislationDatetime.as_legislation_timezone(filing_meta.application_date).date()
+    effective_date = _effective_date_leg(filing_meta.application_date)
     colin_director_names = []
     new_directors = []
 

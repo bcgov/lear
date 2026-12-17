@@ -302,18 +302,25 @@ def validate_directors_ids(business: Business, cod: dict) -> list:
 
         if directors_as_of is None:
             directors_as_of = _get_directors_as_of(business, header_effective_date_leg(cod))
-        if party_id not in directors_as_of:
-            msg.append({
-                "error": babel("Director id does not match a director active on the effective date."),
-                "path": path
-            })
-        elif "ceased" in actions and directors_as_of[party_id].cessation_date is not None:
-            msg.append({
-                "error": babel(ALREADY_CEASED),
-                "path": f"/filing/changeOfDirectors/directors/{idx}/cessationDate"
-            })
+        msg.extend(_validate_existing_director(party_id, actions, idx, directors_as_of))
 
     return msg
+
+
+def _validate_existing_director(party_id: int, actions: list, idx: int, directors_as_of: dict[int, PartyRole]) -> list:
+    """Return error messages if the id is not a director active on the effective date, or is ceased again."""
+    role = directors_as_of.get(party_id)
+    if role is None:
+        return [{
+            "error": babel("Director id does not match a director active on the effective date."),
+            "path": f"/filing/changeOfDirectors/directors/{idx}/officer/id"
+        }]
+    if "ceased" in actions and role.cessation_date is not None:
+        return [{
+            "error": babel(ALREADY_CEASED),
+            "path": f"/filing/changeOfDirectors/directors/{idx}/cessationDate"
+        }]
+    return []
 
 
 def validate_effective_date(business: Business, cod: dict) -> list:
