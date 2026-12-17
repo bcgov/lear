@@ -252,3 +252,114 @@ def test_worker_payment_by_filing_status(
     )
     assert filer.call_count == expected_publish_count
     assert emailer.call_count == expected_publish_count
+
+
+def send_deleted_message(app, payment_token, filing_id, pay_status="DELETED"):
+    """Post a DELETED or EXPIRED payment message (invoice deleted in pay) to the worker."""
+    ce = create_test_payment_cloud_event(
+        pay_token=payment_token,
+        pay_status=pay_status,
+        filing_id=filing_id,
+    )
+    headers = {
+        "Authorization": "Bearer doesn't matter",
+        "Content-Type": "application/json",
+    }
+    with app.test_client() as client:
+        return client.post("/", json=create_test_envelope(ce), headers=headers)
+
+
+def get_filing_status_and_token(session, filing_id):
+    """Return the status and payment token saved for the filing."""
+    sql = text("SELECT status, payment_id FROM filings WHERE id = :filing_id")
+    return tuple(session.execute(sql, {"filing_id": filing_id}).one())
+
+
+def mock_gcp_jwt(app, mocker):
+    """Mock the JWT callback for GCP."""
+    claim = {
+        "email_verified": app.config.get("SUB_SERVICE_ACCOUNT"),
+        "email": app.config.get("SUB_SERVICE_ACCOUNT"),
+    }
+    mocker.patch("google.oauth2.id_token.verify_oauth2_token", return_value=claim)
+
+
+@pytest.mark.parametrize(
+    "test_name, filing_id, filing_type, status, expected_status, token_cleared",
+    [
+        ("pending", 20, "annualReport", "PENDING", "DRAFT", True),
+        ("pending staff approval type", 21, "continuationIn", "PENDING", "APPROVED", True),
+        ("approved awaiting payment", 22, "continuationIn", "APPROVED", "APPROVED", True),
+        ("in review", 23, "agmExtension", "AWAITING_REVIEW", "AWAITING_REVIEW", False),
+        ("rejected", 24, "agmExtension", "REJECTED", "REJECTED", False),
+    ],
+)
+def test_worker_invoice_deleted_by_filing_status(
+    app,
+    session,
+    mocker,
+    test_name,
+    filing_id,
+    filing_type,
+    status,
+    expected_status,
+    token_cleared,
+):
+    """Assert a DELETED message resets a filing waiting on payment and leaves others alone."""
+    payment_token = random.SystemRandom().getrandbits(0x58)
+    mock_gcp_jwt(app, mocker)
+    filer = mocker.patch("business_pay.resources.pay_filer.publish_to_filer")
+    emailer = mocker.patch("business_pay.resources.pay_filer.publish_to_emailer")
+
+    create_filing(session, filing_id, filing_type, payment_token, status)
+
+    rv = send_deleted_message(app, payment_token, filing_id)
+
+    assert rv.status_code == HTTPStatus.OK
+    saved_status, saved_token = get_filing_status_and_token(session, filing_id)
+    assert saved_status == expected_status
+    assert (saved_token is None) == token_cleared
+    filer.assert_not_called()
+    emailer.assert_not_called()
+
+
+def test_worker_invoice_expired(app, session, mocker):
+    """Assert an EXPIRED message resets a filing waiting on payment, the same as DELETED."""
+    filing_id = 27
+    payment_token = random.SystemRandom().getrandbits(0x58)
+    mock_gcp_jwt(app, mocker)
+    filer = mocker.patch("business_pay.resources.pay_filer.publish_to_filer")
+
+    create_filing(session, filing_id, "annualReport", payment_token, "PENDING")
+
+    rv = send_deleted_message(app, payment_token, filing_id, pay_status="EXPIRED")
+
+    assert rv.status_code == HTTPStatus.OK
+    assert get_filing_status_and_token(session, filing_id) == ("DRAFT", None)
+    filer.assert_not_called()
+
+
+def test_worker_invoice_deleted_no_filing(app, session, mocker):
+    """Assert a DELETED message with no matching filing is taken off the queue."""
+    mock_gcp_jwt(app, mocker)
+
+    rv = send_deleted_message(app, random.SystemRandom().getrandbits(0x58), 25)
+
+    assert rv.status_code == HTTPStatus.OK
+
+
+def test_worker_invoice_deleted_after_payment(app, session, mocker):
+    """Assert a DELETED message after the payment completed leaves the paid filing alone."""
+    filing_id = 26
+    payment_token = random.SystemRandom().getrandbits(0x58)
+    mock_gcp_jwt(app, mocker)
+    mocker.patch("business_pay.resources.pay_filer.publish_to_filer")
+    mocker.patch("business_pay.resources.pay_filer.publish_to_emailer")
+
+    create_filing(session, filing_id, "annualReport", payment_token)
+    send_payment_message(app, payment_token, filing_id)
+
+    rv = send_deleted_message(app, payment_token, filing_id)
+
+    assert rv.status_code == HTTPStatus.OK
+    assert get_filing_status_and_token(session, filing_id) == ("PAID", str(payment_token))
