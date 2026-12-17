@@ -288,8 +288,22 @@ def mock_gcp_jwt(app, mocker):
     "test_name, filing_id, filing_type, status, expected_status, token_cleared",
     [
         ("pending", 20, "annualReport", "PENDING", "DRAFT", True),
-        ("pending staff approval type", 21, "continuationIn", "PENDING", "APPROVED", True),
-        ("approved awaiting payment", 22, "continuationIn", "APPROVED", "APPROVED", True),
+        (
+            "pending staff approval type",
+            21,
+            "continuationIn",
+            "PENDING",
+            "APPROVED",
+            True,
+        ),
+        (
+            "approved awaiting payment",
+            22,
+            "continuationIn",
+            "APPROVED",
+            "APPROVED",
+            True,
+        ),
         ("in review", 23, "agmExtension", "AWAITING_REVIEW", "AWAITING_REVIEW", False),
         ("rejected", 24, "agmExtension", "REJECTED", "REJECTED", False),
     ],
@@ -362,4 +376,7 @@ def test_worker_invoice_deleted_after_payment(app, session, mocker):
     rv = send_deleted_message(app, payment_token, filing_id)
 
     assert rv.status_code == HTTPStatus.OK
-    assert get_filing_status_and_token(session, filing_id) == ("PAID", str(payment_token))
+    assert get_filing_status_and_token(session, filing_id) == (
+        "PAID",
+        str(payment_token),
+    )

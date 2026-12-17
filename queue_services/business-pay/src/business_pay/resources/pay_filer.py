@@ -122,10 +122,9 @@ async def worker():
 
     # 2. Get payment information
     # ##
-    if (
-        not (payment_token := get_payment_token(ce))
-        or payment_token.status_code not in ("COMPLETED", *INVOICE_DELETED_STATUSES)
-    ):
+    if not (
+        payment_token := get_payment_token(ce)
+    ) or payment_token.status_code not in ("COMPLETED", *INVOICE_DELETED_STATUSES):
         # no payment info, or not a COMPLETED / DELETED / EXPIRED token, take off Q
         logger.debug(f"Removed From Queue: no payment info in ce: {str(ce)}")
         return {}, HTTPStatus.OK
