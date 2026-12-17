@@ -22,6 +22,26 @@ from colin_api.models.corp_involved import CorpInvolved
 from colin_api.models.filing import Filing
 
 
+# test data pattern is ({filing_type}, {filing_sub_type}, {legal_type}, {expected_filing_type})
+TEST_DATA_FILING_TYPE = [
+    ("amalgamationApplication", "regular", "BC", "AMALR"),
+    ("amalgamationApplication", "regular", "BEN", "AMALR"),
+    ("amalgamationApplication", "regular", "CP", "OTAMA"),
+    ("amalgamationApplication", "regular", "ULC", "AMLRU"),
+    ("amalgamationApplication", "regular", "CC", "AMLRC"),
+    ("amalgamationApplication", "horizontal", "BC", "AMALH"),
+    ("amalgamationApplication", "horizontal", "BEN", "AMALH"),
+    ("amalgamationApplication", "horizontal", "CP", "OTAMA"),
+    ("amalgamationApplication", "horizontal", "ULC", "AMLHU"),
+    ("amalgamationApplication", "horizontal", "CC", "AMLHC"),
+    ("amalgamationApplication", "vertical", "BC", "AMALV"),
+    ("amalgamationApplication", "vertical", "BEN", "AMALV"),
+    ("amalgamationApplication", "vertical", "CP", "OTAMA"),
+    ("amalgamationApplication", "vertical", "ULC", "AMLVU"),
+    ("amalgamationApplication", "vertical", "CC", "AMLVC"),
+]
+
+
 def _process(mocker, amalgamating_businesses):
     """Run _process_amalgamating_businesses over the entries; return (corp_involved rows, state updates)."""
     created = []
@@ -133,3 +153,15 @@ def test_foreign_federal_and_international_entries(mocker):
     assert created[0].can_jur_typ_cd == 'FD'
     assert created[1].can_jur_typ_cd == 'OT'
     assert created[1].othr_juri_desc == 'US, DE'
+
+
+@pytest.mark.parametrize("filing_type,filing_sub_type,legal_type,expected_filing_type", TEST_DATA_FILING_TYPE)
+def test_get_filing_type_code(filing_type, filing_sub_type, legal_type, expected_filing_type):
+    """Assert mapping of modern filing type to colin is correct."""
+    filing: Filing = Filing()
+    filing.filing_type = filing_type
+    filing.filing_sub_type = filing_sub_type
+    filing.business = Business()
+    filing.business.corp_type = legal_type
+    filing.body = {"business": {"legalType": legal_type}}
+    assert filing.get_filing_type_code() == expected_filing_type

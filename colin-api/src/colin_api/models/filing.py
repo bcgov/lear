@@ -191,21 +191,21 @@ class Filing:  # pylint: disable=too-many-instance-attributes;
                                'AMLVB', 'AMALV', 'AMLVU', 'AMLVC'],
             'regular': {
                 Business.TypeCodes.COOP.value: 'OTAMA',
-                Business.TypeCodes.BCOMP.value: 'AMLRB',
+                Business.TypeCodes.BCOMP.value: 'AMALR',  # Colin uses AMALR, replace AMLRB
                 Business.TypeCodes.BC_COMP.value: 'AMALR',
                 Business.TypeCodes.ULC_COMP.value: 'AMLRU',
                 Business.TypeCodes.CCC_COMP.value: 'AMLRC'
             },
             'horizontal': {
                 Business.TypeCodes.COOP.value: 'OTAMA',
-                Business.TypeCodes.BCOMP.value: 'AMLHB',
+                Business.TypeCodes.BCOMP.value: 'AMALH',  # Colin uses AMALH, replace AMLHB
                 Business.TypeCodes.BC_COMP.value: 'AMALH',
                 Business.TypeCodes.ULC_COMP.value: 'AMLHU',
                 Business.TypeCodes.CCC_COMP.value: 'AMLHC'
             },
             'vertical': {
                 Business.TypeCodes.COOP.value: 'OTAMA',
-                Business.TypeCodes.BCOMP.value: 'AMLVB',
+                Business.TypeCodes.BCOMP.value: 'AMALV',  # Colin uses AMALV, replace AMLVB
                 Business.TypeCodes.BC_COMP.value: 'AMALV',
                 Business.TypeCodes.ULC_COMP.value: 'AMLVU',
                 Business.TypeCodes.CCC_COMP.value: 'AMLVC'
