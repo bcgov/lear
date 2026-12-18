@@ -239,7 +239,7 @@ def saving_filings(body: FilingModel,  # noqa: PLR0911, PLR0912
         ListFilingResource.submit_filing_for_review(business, filing)
         response = {"isPaymentActionRequired": False}
     elif ListFilingResource.is_agm_extension_for_review(filing):
-        # held for a staff decision with its invoice, so the reply is built there
+        # opens the review and creates the invoice, so the reply is built there
         return ListFilingResource.submit_agm_extension_for_review(business, filing, payment_account_id)
     else:
         # complete filing
@@ -1425,7 +1425,7 @@ class ListFilingResource:  # pylint: disable=too-many-public-methods
 
     @staticmethod
     def is_agm_extension_for_review(filing: Filing) -> bool:
-        """Return True when the AGM Extension request is to be held for a staff decision."""
+        """Return True when the AGM Extension request is decided by staff."""
         return (filing.filing_type == CoreFiling.FilingTypes.AGMEXTENSION.value
                 and filing.status == Filing.Status.DRAFT.value
                 and filing.source != Filing.Source.COLIN.value
@@ -1433,9 +1433,11 @@ class ListFilingResource:  # pylint: disable=too-many-public-methods
 
     @staticmethod
     def submit_agm_extension_for_review(business: Business, filing: Filing, payment_account_id: str | None):
-        """Hold the AGM Extension request for a staff decision, then create its invoice.
+        """Open the review of the AGM Extension request, then create its invoice.
 
-        The hold is written first, so the paid invoice cannot complete the filing before staff decide.
+        The request goes PENDING with its invoice like any filing. The pay queue finds the open review when the
+        payment lands and holds the request at AWAITING_REVIEW instead of completing it, so staff only see paid
+        requests. The review is written before the invoice so it is there when that payment message arrives.
         """
         submission_date = datetime.utcnow()
         eligibility = get_agm_extension_eligibility(
@@ -1455,15 +1457,13 @@ class ListFilingResource:  # pylint: disable=too-many-public-methods
             "goodStanding": business.good_standing
         }
         review.save()
-        filing.submit_filing_to_awaiting_review(submission_date)
 
         filing_types = ListFilingResource.get_filing_types(business, filing.filing_json)
         pay_msg, pay_code = ListFilingResource.create_invoice(business, filing, filing_types, jwt, payment_account_id)
         if pay_code != HTTPStatus.CREATED:
-            # no invoice, so the request goes back to a draft that can be submitted again
+            # no invoice, so the request stays a draft that can be submitted again, without a review
             db.session.delete(review)
-            filing.resubmission_date = None
-            filing.reset_filing_to_draft()
+            db.session.commit()
             reply = filing.json
             reply["errors"] = [pay_msg, ]
             return jsonify(reply), pay_code
