@@ -360,3 +360,60 @@ def test_validate_cod_relationship_director_meta_rejected(session):
                and e['path'] == '/filing/changeOfDirectors/relationships/0/roles/0/meta'
                for e in err.msg)
 
+
+
+def _director_relationship(party_id: int, actions: list, cessation_date: str | None = None) -> dict:
+    """Return the example edited director relationship with the given id, actions and cessation date."""
+    relationship = copy.deepcopy(CHANGE_OF_DIRECTORS_RELATIONSHIPS['relationships'][2])
+    relationship['entity']['identifier'] = str(party_id)
+    relationship['actions'] = actions
+    relationship['roles'][0]['cessationDate'] = cessation_date
+    return relationship
+
+
+@pytest.mark.parametrize(
+    'test_name, actions, id_case, expected_msg',
+    [
+        ('edit a director ceased after the effective date', ['ADDRESS_CHANGED'], 'future ceased', None),
+        (
+            'remove a director ceased after the effective date',
+            ['REMOVED'], 'future ceased',
+            [{'error': 'Director is already ceased and the cessation date cannot be changed.',
+              'path': '/filing/changeOfDirectors/relationships/0/roles/0/cessationDate'}]
+        ),
+        (
+            'edit a director ceased before the effective date',
+            ['ADDRESS_CHANGED'], 'past ceased',
+            [{'error': 'Relationship with this identifier is not valid for this filing.',
+              'path': '/filing/changeOfDirectors/relationships/0/entity/identifier'}]
+        ),
+    ]
+)
+def test_validate_cod_relationships_back_dated(session, test_name, actions, id_case, expected_msg):
+    """Assert a back-dated filing may edit, but not remove again, a director ceased after its effective date."""
+    identifier = f'BC{random.randint(1000000, 9999999)}'
+    business = setup_business(identifier, FOUNDING_DATE, Business.LegalTypes.COMP.value)
+    effective = datetime.utcnow() - datedelta.YEAR
+    party_id = {
+        'future ceased': add_director(business, APPOINTMENT_DATE,
+                                      (datetime.utcnow() - datedelta.MONTH).date().isoformat()),
+        'past ceased': add_director(business, APPOINTMENT_DATE,
+                                    (datetime.utcnow() - datedelta.datedelta(years=2)).date().isoformat())
+    }[id_case]
+    cessation_date = None
+    if 'REMOVED' in actions:
+        cessation_date = LegislationDatetime.as_legislation_timezone(effective).date().isoformat()
+
+    filing = build_cod_filing(identifier,
+                              {'relationships': [_director_relationship(party_id, actions, cessation_date)]},
+                              now=effective)
+
+    err = validate(business, filing)
+    if err:
+        print(err.msg)
+
+    if expected_msg:
+        assert err.code == HTTPStatus.BAD_REQUEST
+        assert lists_are_equal(err.msg, expected_msg)
+    else:
+        assert err is None

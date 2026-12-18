@@ -20,6 +20,7 @@ from business_common.utils.datetime import date, datetime
 from business_common.utils.legislation_datetime import LegislationDatetime
 from business_common.utils.relationship_director import map_relationship_actions
 from business_model.models import Address, Business, Filing, PartyRole
+from legal_api.core.utils import header_effective_date_leg
 from legal_api.errors import Error
 from legal_api.services import flags
 from legal_api.services.filings.validations.common_validations import (
@@ -30,6 +31,7 @@ from legal_api.services.filings.validations.common_validations import (
 )
 
 DIRECTOR_ROLE_TYPE = PartyRole.RoleTypes.DIRECTOR.value
+ALREADY_CEASED = "Director is already ceased and the cessation date cannot be changed."
 
 
 def validate(business: Business, cod: dict) -> Error:
@@ -84,6 +86,15 @@ def get_cod_date_bounds(business: Business) -> tuple[date, date]:
 
     today_leg = LegislationDatetime.datenow()
     return earliest_allowed_date_leg, today_leg
+
+
+def _get_directors_as_of(business: Business, effective_date_leg: date) -> dict[int, PartyRole]:
+    """Return the business's director roles active on the given date, by party id.
+
+    A role ceased after that date is included: a back-dated filing may edit the director.
+    """
+    roles = PartyRole.get_party_roles(business.id, effective_date_leg, DIRECTOR_ROLE_TYPE)
+    return {role.party_id: role for role in roles}
 
 
 def validate_cessation_date(business: Business, cod: dict) -> list:
@@ -255,7 +266,9 @@ def validate_directors_ids(business: Business, cod: dict) -> list:
     - Appointed directors are new and need no officer.id.
     - Directors with no actions are unchanged; the filer ignores them, so they are not checked.
     - Every other director must have officer.id, as an integer or a string that casts to one.
-    - That id must belong to a director currently active on the business.
+    - That id must belong to a director active on the filing's effective date, so a back-dated
+      filing may edit a director ceased after that date.
+    - A director already ceased after the effective date cannot be ceased again.
     - COLIN-sourced filings carry no party ids; the filer matches those directors by name.
     """
     if cod["filing"]["header"].get("source") == Filing.Source.COLIN.value:
@@ -263,7 +276,7 @@ def validate_directors_ids(business: Business, cod: dict) -> list:
 
     msg = []
     directors = cod["filing"]["changeOfDirectors"]["directors"]
-    active_ids = None
+    directors_as_of = None
 
     for idx, director in enumerate(directors):
         actions = director.get("actions") or []
@@ -287,16 +300,27 @@ def validate_directors_ids(business: Business, cod: dict) -> list:
             })
             continue
 
-        if active_ids is None:
-            roles = PartyRole.get_party_roles(business.id, LegislationDatetime.datenow(), DIRECTOR_ROLE_TYPE)
-            active_ids = {role.party_id for role in roles}
-        if party_id not in active_ids:
-            msg.append({
-                "error": babel("Director id does not match an active director of this business."),
-                "path": path
-            })
+        if directors_as_of is None:
+            directors_as_of = _get_directors_as_of(business, header_effective_date_leg(cod))
+        msg.extend(_validate_existing_director(party_id, actions, idx, directors_as_of))
 
     return msg
+
+
+def _validate_existing_director(party_id: int, actions: list, idx: int, directors_as_of: dict[int, PartyRole]) -> list:
+    """Return error messages if the id is not a director active on the effective date, or is ceased again."""
+    role = directors_as_of.get(party_id)
+    if role is None:
+        return [{
+            "error": babel("Director id does not match a director active on the effective date."),
+            "path": f"/filing/changeOfDirectors/directors/{idx}/officer/id"
+        }]
+    if "ceased" in actions and role.cessation_date is not None:
+        return [{
+            "error": babel(ALREADY_CEASED),
+            "path": f"/filing/changeOfDirectors/directors/{idx}/cessationDate"
+        }]
+    return []
 
 
 def validate_effective_date(business: Business, cod: dict) -> list:
@@ -408,6 +432,7 @@ def validate_cod_relationships(business: Business, cod: dict) -> list:
     msg = []
 
     min_date, _today = get_cod_date_bounds(business)
+    effective_date_leg = header_effective_date_leg(cod)
     msg.extend(validate_relationships(business,
                                       cod,
                                       "changeOfDirectors",
@@ -418,10 +443,44 @@ def validate_cod_relationships(business: Business, cod: dict) -> list:
                                       min_date=min_date,
                                       min_date_reason=(
                                           "the business founding date "
-                                          "or the most recent Change of Directors filing"), new_only_min_date=True))
+                                          "or the most recent Change of Directors filing"), new_only_min_date=True,
+                                      as_of_date=effective_date_leg))
     msg.extend(validate_relationship_actions(cod))
     msg.extend(validate_relationship_cessation_dates(cod))
+    msg.extend(validate_relationships_already_ceased(business, cod, effective_date_leg))
     msg.extend(validate_parties_countries(cod, "changeOfDirectors", "relationships"))
+
+    return msg
+
+
+def validate_relationships_already_ceased(business: Business, cod: dict, effective_date_leg: date) -> list:
+    """Return error messages if a relationship ceases a director already ceased after the effective date.
+
+    A back-dated filing may edit such a director, but cannot cease it again or move its cessation date.
+    """
+    msg = []
+    relationships = cod["filing"]["changeOfDirectors"]["relationships"]
+    directors_as_of = None
+
+    for idx, relationship in enumerate(relationships):
+        if "ceased" not in map_relationship_actions(relationship):
+            continue
+        party_id = _as_party_id(relationship.get("entity", {}).get("identifier"))
+        if party_id is None:
+            continue
+
+        if directors_as_of is None:
+            directors_as_of = _get_directors_as_of(business, effective_date_leg)
+        role = directors_as_of.get(party_id)
+        if role is None or role.cessation_date is None:
+            continue
+
+        role_idx = next((i for i, r in enumerate(relationship.get("roles", []))
+                         if (r.get("roleType") or "").lower() == DIRECTOR_ROLE_TYPE), 0)
+        msg.append({
+            "error": babel(ALREADY_CEASED),
+            "path": f"/filing/changeOfDirectors/relationships/{idx}/roles/{role_idx}/cessationDate"
+        })
 
     return msg
 

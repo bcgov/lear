@@ -799,19 +799,23 @@ def validate_relationships( # noqa: PLR0913
     role_types_for_colin_sync: list[PartyRole.RoleTypes] | None = None,
     min_date: date | None = None,
     min_date_reason: str | None = None,
-    new_only_min_date: bool = False
+    new_only_min_date: bool = False,
+    as_of_date: date | None = None
 ) -> list:
-    """Validate the relationships information."""
+    """Validate the relationships information.
+
+    Existing relationships must be active on as_of_date, today by default (a back-dated filing passes
+    its effective date so it may edit a party ceased after that date).
+    """
     msg = []
     relationships = filing_json["filing"][filing_type]["relationships"]
     party_path = f"/filing/{filing_type}/relationships"
 
     # get relevant parties for the business
-    # Use None end_date when correcting cessation date: skip comparison with existing value.
-    today = datetime.now(tz=UTC).date() if filing_type != "correction" else None
+    as_of_date = _relationships_as_of_date(filing_type, as_of_date)
     party_roles: list[PartyRole] = []
     for role_type in role_types:
-        if roles := PartyRole.get_party_roles(business.id, today, role_type.value):
+        if roles := PartyRole.get_party_roles(business.id, as_of_date, role_type.value):
             party_roles.extend(roles)
     party_ids = [str(party_role.party_id) for party_role in party_roles]
     # Check if party is a valid party of the given role
@@ -835,6 +839,16 @@ def validate_relationships( # noqa: PLR0913
 
     msg.extend(validate_parties_addresses(filing_json, filing_type, "relationships"))
     return msg
+
+
+def _relationships_as_of_date(filing_type: str, as_of_date: date | None) -> date | None:
+    """Return the date existing relationships must be active on: today unless given.
+
+    None when correcting a cessation date: skip comparison with the existing value.
+    """
+    if filing_type == "correction":
+        return None
+    return as_of_date or datetime.now(tz=UTC).date()
 
 
 def _get_relationship_entity_values(party: dict) -> tuple[str, str, str, str, str, str]:

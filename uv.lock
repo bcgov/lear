@@ -187,7 +187,7 @@ wheels = [
 
 [[package]]
 name = "business-filer"
-version = "3.0.54"
+version = "3.0.55"
 source = { editable = "queue_services/business-filer" }
 dependencies = [
     { name = "business-model" },

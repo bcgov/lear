@@ -16,7 +16,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, MutableMapping, MutableSequence
 from dataclasses import dataclass
+from datetime import date, datetime
 from typing import Any
+
+from business_common.utils.legislation_datetime import LegislationDatetime
 
 
 @dataclass
@@ -135,3 +138,15 @@ def diff_list(json1,  # pylint: disable=too-many-branches; linter balking on := 
                 ))
 
     return diff
+
+
+def header_effective_date_leg(filing_json: dict) -> date:
+    """Return the filing's header effective date as a legislation date, today when it is missing or invalid.
+
+    Filing validation reports a missing or invalid effective date.
+    """
+    try:
+        effective = datetime.fromisoformat(filing_json["filing"]["header"]["effectiveDate"])
+    except (KeyError, TypeError, ValueError):
+        return LegislationDatetime.datenow()
+    return LegislationDatetime.as_legislation_timezone(effective).date()
