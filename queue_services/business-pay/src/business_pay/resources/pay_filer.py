@@ -48,6 +48,7 @@ from simple_cloudevent import SimpleCloudEvent, to_queue_message
 from structured_logging import StructuredLogging
 
 from business_pay.database import Filing, Review, ReviewStatus
+from business_pay.database.db import db
 from business_pay.services import (
     create_email_msg,
     create_gcp_filing_msg,
@@ -98,7 +99,8 @@ async def worker():
     - If there's no matching filing, put back on Q
     - DELETED (payment cancelled) or EXPIRED (not paid in time), both meaning the
       invoice was deleted in pay: reset a filing still waiting on payment like a
-      cancelled payment; knock off Q even if no filing matches
+      cancelled payment, dropping the review that waited on it; knock off Q even if
+      no filing matches
     """
     if not request.data:
         # logger(request, "INFO", f"No incoming raw msg.")
@@ -237,6 +239,13 @@ def process_invoice_deleted(payment_token: PaymentToken):
             f"invoice {payment_token.id} deleted, filing: {filing.id} left as: {filing.status}"
         )
         return {}, HTTPStatus.OK
+
+    if (
+        review := Review.get_review(filing.id)
+    ) and review.status == ReviewStatus.AWAITING_REVIEW:
+        # the filing was waiting on this payment to reach staff (AGM Extension), so its review goes
+        # with the invoice; a new submit opens a new one
+        db.session.delete(review)
 
     filing.status = (
         Filing.Status.APPROVED

@@ -1444,11 +1444,13 @@ class ListFilingResource:  # pylint: disable=too-many-public-methods
             business, filing.filing_json["filing"]["agmExtension"], LegislationDatetime.datenow())
         warnings = get_eligibility_failures(filing.filing_json, eligibility)
 
-        review = Review()
-        review.filing_id = filing.id
+        if not (review := Review.get_review(filing.id)):
+            # a draft that still has a review from an earlier submit keeps it
+            review = Review()
+            review.filing_id = filing.id
+            review.creation_date = submission_date
         review.identifier = business.identifier
         review.status = ReviewStatus.AWAITING_REVIEW
-        review.creation_date = submission_date
         review.submission_date = submission_date
         review.contact_email = ListFilingResource._get_business_contact_email(business.identifier)
         review.meta = {

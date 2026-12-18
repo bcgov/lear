@@ -378,6 +378,25 @@ def test_worker_invoice_deleted_by_filing_status(
     emailer.assert_not_called()
 
 
+def test_worker_invoice_deleted_before_review(app, session, mocker):
+    """Assert a DELETED message resets an AGM Extension request waiting on its payment and drops its review."""
+    filing_id = 28
+    payment_token = random.SystemRandom().getrandbits(0x58)
+    mock_gcp_jwt(app, mocker)
+    filer = mocker.patch("business_pay.resources.pay_filer.publish_to_filer")
+
+    create_filing(session, filing_id, "agmExtension", payment_token, "PENDING")
+    create_review(session, filing_id, "AWAITING_REVIEW")
+
+    rv = send_deleted_message(app, payment_token, filing_id)
+
+    assert rv.status_code == HTTPStatus.OK
+    assert get_filing_status_and_token(session, filing_id) == ("DRAFT", None)
+    sql = text("SELECT count(*) FROM reviews WHERE filing_id = :filing_id")
+    assert session.execute(sql, {"filing_id": filing_id}).scalar() == 0
+    filer.assert_not_called()
+
+
 def test_worker_invoice_expired(app, session, mocker):
     """Assert an EXPIRED message resets a filing waiting on payment, the same as DELETED."""
     filing_id = 27
