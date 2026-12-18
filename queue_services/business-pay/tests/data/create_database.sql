@@ -39,3 +39,17 @@ CREATE SEQUENCE IF NOT EXISTS public.filings_id_seq
     CACHE 1;
 
 ALTER SEQUENCE public.filings_id_seq OWNED BY public.filings.id;
+
+CREATE TYPE public.reviewstatus AS ENUM ('AWAITING_REVIEW', 'CHANGE_REQUESTED', 'RESUBMITTED', 'APPROVED', 'REJECTED');
+
+CREATE TABLE IF NOT EXISTS public.reviews (
+    id integer NOT NULL,
+    nr_number character varying(15),
+    identifier character varying(50),
+    contact_email character varying(150),
+    status public.reviewstatus NOT NULL,
+    submission_date timestamp with time zone,
+    creation_date timestamp with time zone,
+    meta jsonb,
+    filing_id integer NOT NULL
+);

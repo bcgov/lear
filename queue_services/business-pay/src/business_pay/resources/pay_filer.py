@@ -47,7 +47,7 @@ from flask import Blueprint, current_app, request
 from simple_cloudevent import SimpleCloudEvent, to_queue_message
 from structured_logging import StructuredLogging
 
-from business_pay.database import Filing
+from business_pay.database import Filing, Review, ReviewStatus
 from business_pay.services import (
     create_email_msg,
     create_gcp_filing_msg,
@@ -92,6 +92,8 @@ async def worker():
     - If the Filing is already marked paid, skip and knock off Q
     - If the Filing is in staff review (AWAITING_REVIEW, REJECTED or APPROVED),
       record the payment, keep the status, publish nothing and knock off Q
+    - If the Filing is PENDING with a review that awaits the payment (AGM Extension),
+      record the payment, hold it at AWAITING_REVIEW, publish nothing and knock off Q
     - Once the filing is marked paid, no errors should escape to the Q
     - If there's no matching filing, put back on Q
     - DELETED (payment cancelled) or EXPIRED (not paid in time), both meaning the
@@ -179,6 +181,16 @@ async def worker():
         logger.info(
             f"payment recorded, filing: {filing.id} left in review status: {filing.status}"
         )
+        return {}, HTTPStatus.OK
+
+    if (
+        review := Review.get_review(filing.id)
+    ) and review.status == ReviewStatus.AWAITING_REVIEW:
+        # staff decide on the filing once it is paid (AGM Extension), so the payment hands it to them
+        # instead of the filer; legal-api sends it on when the decision is made
+        filing.status = Filing.Status.AWAITING_REVIEW
+        filing.save()
+        logger.info(f"payment recorded, filing: {filing.id} held for staff review")
         return {}, HTTPStatus.OK
 
     filing.status = Filing.Status.PAID
