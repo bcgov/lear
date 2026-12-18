@@ -67,6 +67,12 @@ REVIEW_STATUSES = (
     Filing.Status.APPROVED,
 )
 
+# pay deleted the invoice: DELETED when the payment was cancelled, EXPIRED when it wasn't paid in time
+INVOICE_DELETED_STATUSES = ("DELETED", "EXPIRED")
+
+# filing types with staffApprovalRequired in business_model Filing.FILINGS
+STAFF_APPROVAL_FILING_TYPES = ("continuationIn",)
+
 
 @bp.route("/", methods=("POST",))
 async def worker():
@@ -88,6 +94,9 @@ async def worker():
       record the payment, keep the status, publish nothing and knock off Q
     - Once the filing is marked paid, no errors should escape to the Q
     - If there's no matching filing, put back on Q
+    - DELETED (payment cancelled) or EXPIRED (not paid in time), both meaning the
+      invoice was deleted in pay: reset a filing still waiting on payment like a
+      cancelled payment; knock off Q even if no filing matches
     """
     if not request.data:
         # logger(request, "INFO", f"No incoming raw msg.")
@@ -113,11 +122,10 @@ async def worker():
 
     # 2. Get payment information
     # ##
-    if (
-        not (payment_token := get_payment_token(ce))
-        or payment_token.status_code != "COMPLETED"
-    ):
-        # no payment info, or not a payment COMPLETED token, take off Q
+    if not (
+        payment_token := get_payment_token(ce)
+    ) or payment_token.status_code not in ("COMPLETED", *INVOICE_DELETED_STATUSES):
+        # no payment info, or not a COMPLETED / DELETED / EXPIRED token, take off Q
         logger.debug(f"Removed From Queue: no payment info in ce: {str(ce)}")
         return {}, HTTPStatus.OK
 
@@ -128,6 +136,9 @@ async def worker():
         return {}, HTTPStatus.OK
 
     logger.debug(f"Payment Token: {payment_token} for : {str(ce)}")
+
+    if payment_token.status_code in INVOICE_DELETED_STATUSES:
+        return process_invoice_deleted(payment_token)
 
     # 3. Update model
     # ##
@@ -194,6 +205,38 @@ class PaymentToken:
     status_code: Optional[str] = None
     filing_identifier: Optional[str] = None
     corp_type_code: Optional[str] = None
+
+
+def process_invoice_deleted(payment_token: PaymentToken):
+    """Reset a filing still waiting on payment after pay deletes its invoice."""
+    filing = Filing.get_filing_by_payment_token(pay_token=str(payment_token.id))
+    if not filing:
+        # legal-api already cleared the token (user cancelled), or not a business filing
+        logger.debug(
+            f"Removed From Queue - no filing for deleted invoice: {payment_token}"
+        )
+        return {}, HTTPStatus.OK
+
+    if filing.payment_completion_date or filing.status not in (
+        Filing.Status.PENDING,
+        Filing.Status.APPROVED,
+    ):
+        logger.info(
+            f"invoice {payment_token.id} deleted, filing: {filing.id} left as: {filing.status}"
+        )
+        return {}, HTTPStatus.OK
+
+    filing.status = (
+        Filing.Status.APPROVED
+        if filing.filing_type in STAFF_APPROVAL_FILING_TYPES
+        else Filing.Status.DRAFT
+    )
+    filing.payment_token = None
+    filing.save()
+    logger.info(
+        f"invoice {payment_token.id} deleted, filing: {filing.id} reset to: {filing.status}"
+    )
+    return {}, HTTPStatus.OK
 
 
 def publish_to_filer(filing: Filing, payment_token: PaymentToken):
