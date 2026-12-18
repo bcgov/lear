@@ -256,7 +256,7 @@ dev = [
 
 [[package]]
 name = "business-model"
-version = "3.4.36"
+version = "3.4.37"
 source = { editable = "python/common/business-registry-model" }
 dependencies = [
     { name = "croniter" },
@@ -1339,7 +1339,7 @@ wheels = [
 
 [[package]]
 name = "legal-api"
-version = "3.1.96"
+version = "3.1.97"
 source = { editable = "legal-api" }
 dependencies = [
     { name = "business-model" },
