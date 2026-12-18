@@ -180,12 +180,14 @@ def set_granted_extension(business: Business, agm_extension: dict) -> bool:
     return True
 
 
-def is_agm_extension_staff_review_enabled() -> bool:
+def is_agm_extension_staff_review_enabled(user=None, account_id: str | None = None) -> bool:
     """Return True when AGM Extension requests are held for a staff decision.
 
-    Sandbox has no staff to decide, so a request there is checked against the extension rules at submit.
+    For the request's user and account, or for the user and account given. Sandbox has no staff to decide, so
+    a request there is checked against the extension rules at submit.
     """
-    return is_new_feature_enabled(AGM_EXTENSION_STAFF_REVIEW_FEATURE) and not flags.is_on("enable-sandbox")
+    return (is_new_feature_enabled(AGM_EXTENSION_STAFF_REVIEW_FEATURE, user, account_id)
+            and not flags.is_on("enable-sandbox"))
 
 
 def _validate_extension(business: Business, filing: dict) -> list:

@@ -26,7 +26,7 @@ from urllib3.util.retry import Retry
 from werkzeug.exceptions import ServiceUnavailable
 
 from business_common.utils.legislation_datetime import LegislationDatetime
-from business_model.models import Business, Filing, UserRoles
+from business_model.models import Business, Filing, User, UserRoles
 from flask_jwt_oidc import JwtManager
 from legal_api.services import flags
 from legal_api.services.cache import cache
@@ -1053,12 +1053,16 @@ def get_allowed_filings(business: Business,   # noqa: PLR0913
     return allowable_filing_types
 
 
-def is_new_feature_enabled(feature: str) -> bool:
-    """Return True when the feature is in the enable-new-feature flag."""
-    request_context = get_request_context()
-    enabled_features = flags.value("enable-new-feature",
-                                   request_context.user,
-                                   request_context.account_id) or []
+def is_new_feature_enabled(feature: str, user: User | None = None, account_id: str | None = None) -> bool:
+    """Return True when the feature is in the enable-new-feature flag.
+
+    Evaluated for the request's user and account, or for the user and account given (eg: the submitter of a
+    filing, when the request comes from a service account).
+    """
+    if user is None and account_id is None:
+        request_context = get_request_context()
+        user, account_id = request_context.user, request_context.account_id
+    enabled_features = flags.value("enable-new-feature", user, account_id) or []
     return feature in enabled_features
 
 

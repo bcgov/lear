@@ -47,13 +47,13 @@ from flask import Blueprint, current_app, request
 from simple_cloudevent import SimpleCloudEvent, to_queue_message
 from structured_logging import StructuredLogging
 
-from business_pay.database import Filing, Review, ReviewStatus
-from business_pay.database.db import db
+from business_pay.database import Filing
 from business_pay.services import (
     create_email_msg,
     create_gcp_filing_msg,
     flags,
     gcp_queue,
+    legal_api,
     verify_gcp_jwt,
 )
 
@@ -74,6 +74,9 @@ INVOICE_DELETED_STATUSES = ("DELETED", "EXPIRED")
 # filing types with staffApprovalRequired in business_model Filing.FILINGS
 STAFF_APPROVAL_FILING_TYPES = ("continuationIn",)
 
+# filing types staff decide on once they are paid: legal-api is asked to hold them before the payment is recorded
+STAFF_REVIEW_AFTER_PAYMENT_FILING_TYPES = ("agmExtension",)
+
 
 @bp.route("/", methods=("POST",))
 async def worker():
@@ -93,14 +96,14 @@ async def worker():
     - If the Filing is already marked paid, skip and knock off Q
     - If the Filing is in staff review (AWAITING_REVIEW, REJECTED or APPROVED),
       record the payment, keep the status, publish nothing and knock off Q
-    - If the Filing is PENDING with a review that awaits the payment (AGM Extension),
-      record the payment, hold it at AWAITING_REVIEW, publish nothing and knock off Q
+    - If the Filing is an AGM Extension that staff decide on, legal-api is asked to hold
+      it first; if legal-api cannot be asked the message stays on the Q (500); if held,
+      record the payment, keep AWAITING_REVIEW, publish nothing and knock off Q
     - Once the filing is marked paid, no errors should escape to the Q
     - If there's no matching filing, put back on Q
     - DELETED (payment cancelled) or EXPIRED (not paid in time), both meaning the
       invoice was deleted in pay: reset a filing still waiting on payment like a
-      cancelled payment, dropping the review that waited on it; knock off Q even if
-      no filing matches
+      cancelled payment; knock off Q even if no filing matches
     """
     if not request.data:
         # logger(request, "INFO", f"No incoming raw msg.")
@@ -171,6 +174,20 @@ async def worker():
 
     logger.info(f"processing payment: {payment_token.id}")
 
+    if (
+        filing.filing_type in STAFF_REVIEW_AFTER_PAYMENT_FILING_TYPES
+        and filing.status not in REVIEW_STATUSES
+    ):
+        # asked before the payment is recorded: a recorded payment is never processed again,
+        # so a failed call must leave the whole message on the Q to be retried
+        try:
+            held = legal_api.hold_for_staff_review(filing.id)
+        except legal_api.LegalApiError as err:
+            logger.error(f"Put Back on Queue - {err}")
+            return {}, HTTPStatus.INTERNAL_SERVER_ERROR
+        if held:
+            filing.status = Filing.Status.AWAITING_REVIEW
+
     # setting the payment_completion_date, marks the filing as paid
     # in the unlikely event that the CE time is null, use now()
     filing.payment_completion_date = ce.time or datetime.now(timezone.utc)
@@ -183,16 +200,6 @@ async def worker():
         logger.info(
             f"payment recorded, filing: {filing.id} left in review status: {filing.status}"
         )
-        return {}, HTTPStatus.OK
-
-    if (
-        review := Review.get_review(filing.id)
-    ) and review.status == ReviewStatus.AWAITING_REVIEW:
-        # staff decide on the filing once it is paid (AGM Extension), so the payment hands it to them
-        # instead of the filer; legal-api sends it on when the decision is made
-        filing.status = Filing.Status.AWAITING_REVIEW
-        filing.save()
-        logger.info(f"payment recorded, filing: {filing.id} held for staff review")
         return {}, HTTPStatus.OK
 
     filing.status = Filing.Status.PAID
@@ -239,13 +246,6 @@ def process_invoice_deleted(payment_token: PaymentToken):
             f"invoice {payment_token.id} deleted, filing: {filing.id} left as: {filing.status}"
         )
         return {}, HTTPStatus.OK
-
-    if (
-        review := Review.get_review(filing.id)
-    ) and review.status == ReviewStatus.AWAITING_REVIEW:
-        # the filing was waiting on this payment to reach staff (AGM Extension), so its review goes
-        # with the invoice; a new submit opens a new one
-        db.session.delete(review)
 
     filing.status = (
         Filing.Status.APPROVED

@@ -18,6 +18,7 @@ dependencies = [
   "flask-babel (>=4.0.0,<5.0.0)",
   "dpath (>=2.2.0,<3.0.0)",
   "pg8000 (>=1.31.2,<2.0.0)",
+  "requests (>=2.32.0,<3.0.0)",
   "cloud-sql-connector @ git+https://github.com/bcgov/sbc-connect-common.git@main#subdirectory=python/cloud-sql-connector",
   "gunicorn (>=23.0.0,<24.0.0)"
 ]

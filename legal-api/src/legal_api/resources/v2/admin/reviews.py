@@ -140,10 +140,6 @@ def save_review(review_id: int):
     business = Business.find_by_internal_id(filing.business_id)
     is_agm_extension = filing.filing_type == Filing.FILINGS["agmExtension"]["name"]
 
-    if is_agm_extension and filing.status == Filing.Status.PENDING.value:
-        # the pay queue holds the request at AWAITING_REVIEW once it is paid; until then staff do not decide on it
-        return jsonify({"message": "The request is not paid yet."}), HTTPStatus.BAD_REQUEST
-
     json_input = request.get_json()
     if message := get_decision_error(review, json_input, is_agm_extension):
         return jsonify({"message": message}), HTTPStatus.BAD_REQUEST

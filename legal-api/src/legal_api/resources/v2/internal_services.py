@@ -20,6 +20,7 @@ from flask_cors import cross_origin
 from business_common.utils.datetime import date, datetime
 from business_model.models import Business, Filing, User, UserRoles
 from legal_api.resources.v2.business.business_filings.business_filings import ListFilingResource
+from legal_api.services import agm_extension_review
 from legal_api.services.event_publisher import publish_to_queue
 from legal_api.utils.auth import jwt
 
@@ -33,6 +34,22 @@ def get_future_effective_filing_ids():
     """Return filing ids which should be effective now."""
     filing_ids = Filing.get_future_effective_filing_ids()
     return jsonify(filing_ids), HTTPStatus.OK
+
+
+@bp.route("/filings/<int:filing_id>/agm-extension-review", methods=["POST"])
+@cross_origin()
+@jwt.has_one_of_roles([UserRoles.system])
+def hold_agm_extension_for_review(filing_id: int):
+    """Hold a paid AGM Extension request for a staff decision, when staff decide on it.
+
+    Called by business-pay once the payment is in, before it records the payment. Idempotent.
+    """
+    filing = Filing.find_by_id(filing_id)
+    if not filing or filing.filing_type != Filing.FILINGS["agmExtension"]["name"]:
+        return jsonify({"message": "AGM Extension filing not found."}), HTTPStatus.NOT_FOUND
+
+    review = agm_extension_review.hold_for_staff_review(filing)
+    return jsonify({"held": review is not None, "reviewId": review.id if review else None}), HTTPStatus.OK
 
 
 @bp.route("/expired_restoration", methods=["GET"])

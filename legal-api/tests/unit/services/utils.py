@@ -22,7 +22,7 @@ from business_model.models.address import Address
 from business_model.models.business import Business
 from business_model.models.filing import Filing
 from business_model.models.party_role import PartyRole
-from legal_api.services import flags
+from legal_api.services import agm_extension_review, flags
 from tests.unit.models import factory_business, factory_party_role
 
 
@@ -91,9 +91,12 @@ def mock_new_feature(monkeypatch, feature: str, enabled: bool):
 
 
 def hold_agm_extension_after_payment(filing: Filing):
-    """Hold a submitted AGM Extension request for staff the way the pay queue does once its payment is in."""
+    """Hold a submitted AGM Extension request the way business-pay does once its payment is in.
+
+    legal-api is asked to hold it first, then the payment is recorded.
+    """
+    agm_extension_review.hold_for_staff_review(filing)
     filing.payment_completion_date = datetime.now(timezone.utc)
-    filing._status = Filing.Status.AWAITING_REVIEW.value  # pylint: disable=protected-access
     filing.save()
 
 

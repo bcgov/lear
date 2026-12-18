@@ -2405,18 +2405,13 @@ def _create_agm_extension_request(identifier: str, founded_years_ago: int, agm_e
 def test_submit_agm_extension_for_review(session, client, jwt, mocker, requests_mock, monkeypatch, mock_bearer_token,
                                          test_name, is_draft, founded_years_ago, agm_extension,
                                          expected_eligibility, expected_warnings):
-    """Assert that an AGM Extension request is filed with its review open, whatever the extension rules say."""
+    """Assert that an AGM Extension request staff decide on is filed with its invoice, whatever the rules say.
+
+    The review waits for the payment: business-pay asks legal-api to hold the paid request.
+    """
     identifier = 'BC1234567'
     business, filing_json = _create_agm_extension_request(identifier, founded_years_ago, agm_extension)
     publish_mock = _mock_agm_extension_review(mocker, requests_mock, monkeypatch, identifier)
-    reviewed_when_invoiced = []
-
-    def create_invoice(request, context):
-        drafts = Filing.get_filings_by_status(business.id, [Filing.Status.DRAFT.value])
-        reviewed_when_invoiced.append(bool(drafts and Review.get_review(drafts[0].id)))
-        return {'id': 21322, 'statusCode': 'COMPLETED', 'isPaymentActionRequired': False}
-
-    requests_mock.post(current_app.config.get('PAYMENT_SVC_URL'), json=create_invoice, status_code=HTTPStatus.CREATED)
 
     if is_draft:
         draft = factory_filing(business, filing_json, filing_type='agmExtension')
@@ -2432,40 +2427,28 @@ def test_submit_agm_extension_for_review(session, client, jwt, mocker, requests_
     header = rv.json['filing']['header']
     assert header['status'] == Filing.Status.PENDING.value
     assert header['isPaymentActionRequired'] == False
-    assert rv.json.get('warnings', []) == expected_warnings
-    # the review is open before the invoice, so the pay queue finds it when the payment lands
-    assert reviewed_when_invoiced == [True]
+    assert 'reviewId' not in header
 
     filing = Filing.find_by_id(header['filingId'])
     assert filing.status == Filing.Status.PENDING.value
     assert filing.payment_token == '21322'
-
-    review = Review.get_review(filing.id)
-    assert header['reviewId'] == review.id
-    assert review.status == ReviewStatus.AWAITING_REVIEW
-    assert review.identifier == identifier
-    assert review.contact_email == 'contact@example.com'
+    assert not Review.get_review(filing.id)
+    request = filing.filing_json['filing']['agmExtension']
     if expected_eligibility['eligible']:
+        # the request carries the extension the rules grant, whatever the form sent
         now = datetime.now(UTC)
-        expected_eligibility = {**expected_eligibility,
-                                'expireDateApprovedExt': date(now.year + 1, now.month, 1).isoformat()}
-        # the held request carries the extension the rules grant, whatever the form sent
-        held_request = filing.filing_json['filing']['agmExtension']
-        for key in ('extensionDuration', 'totalApprovedExt', 'expireDateApprovedExt'):
-            assert held_request[key] == expected_eligibility[key]
-    assert review.meta == {
-        'eligibility': expected_eligibility, 'warnings': expected_warnings, 'goodStanding': True
-    }
-
-    publish_mock.assert_called_once()
-    assert publish_mock.call_args.kwargs['data'] == {
-        'email': {'filingId': filing.id, 'type': 'agmExtension', 'option': ReviewStatus.AWAITING_REVIEW.name}
-    }
+        assert request['extensionDuration'] == expected_eligibility['extensionDuration']
+        assert request['totalApprovedExt'] == expected_eligibility['totalApprovedExt']
+        assert request['expireDateApprovedExt'] == date(now.year + 1, now.month, 1).isoformat()
+    else:
+        # the rules refused it, so no extension is written and staff decide
+        assert 'extensionDuration' not in request
+    publish_mock.assert_not_called()
 
 
 def test_submit_agm_extension_for_review_failed_payment(session, client, jwt, mocker, requests_mock, monkeypatch,
                                                         mock_bearer_token):
-    """Assert that an AGM Extension request stays a draft, to submit again, when it has no invoice."""
+    """Assert that an AGM Extension request staff decide on stays a draft, to submit again, with no invoice."""
     identifier = 'BC1234567'
     _, filing_json = _create_agm_extension_request(identifier, 1, {'totalApprovedExt': 6, 'extensionDuration': 6})
     publish_mock = _mock_agm_extension_review(mocker, requests_mock, monkeypatch, identifier)
@@ -2493,51 +2476,8 @@ def test_submit_agm_extension_for_review_failed_payment(session, client, jwt, mo
 
     assert rv.status_code == HTTPStatus.ACCEPTED
     assert rv.json['filing']['header']['status'] == Filing.Status.PENDING.value
-    assert rv.json['filing']['header']['reviewId'] == Review.get_review(filing.id).id
-    publish_mock.assert_called_once()
-
-
-def test_cancel_agm_extension_payment_drops_review(session, client, jwt, mocker, requests_mock, monkeypatch,
-                                                   mock_bearer_token):
-    """Assert that cancelling the payment of an AGM Extension request drops the review that waited on it."""
-    identifier = 'BC1234567'
-    _, filing_json = _create_agm_extension_request(identifier, 1, {'totalApprovedExt': 6, 'extensionDuration': 6})
-    _mock_agm_extension_review(mocker, requests_mock, monkeypatch, identifier)
-    requests_mock.delete(f"{current_app.config.get('PAYMENT_SVC_URL')}/21322", status_code=HTTPStatus.ACCEPTED)
-    headers = create_header(jwt, [STAFF_ROLE], identifier)
-    rv = client.post(f'/api/v2/businesses/{identifier}/filings', json=filing_json, headers=headers)
-    filing_id = rv.json['filing']['header']['filingId']
-    assert Review.get_review(filing_id)
-
-    rv = client.patch(f'/api/v2/businesses/{identifier}/filings/{filing_id}', json={}, headers=headers)
-
-    assert rv.status_code == HTTPStatus.ACCEPTED
-    assert rv.json['filing']['header']['status'] == Filing.Status.DRAFT.value
-    assert not Review.get_review(filing_id)
-
-
-@pytest.mark.parametrize(
-    'test_name, auth_response',
-    [
-        ('NO_CONTACT', {'json': {'contacts': []}}),
-        ('AUTH_NOT_AVAILABLE', {'status_code': HTTPStatus.SERVICE_UNAVAILABLE}),
-    ]
-)
-def test_submit_agm_extension_for_review_no_contact_email(session, client, jwt, mocker, requests_mock, monkeypatch,
-                                                          mock_bearer_token, test_name, auth_response):
-    """Assert that an AGM Extension request gets its review without a contact email from auth."""
-    identifier = 'BC1234567'
-    _, filing_json = _create_agm_extension_request(identifier, 1, {'totalApprovedExt': 6, 'extensionDuration': 6})
-    _mock_agm_extension_review(mocker, requests_mock, monkeypatch, identifier, auth_response=auth_response)
-
-    rv = client.post(f'/api/v2/businesses/{identifier}/filings',
-                     json=filing_json,
-                     headers=create_header(jwt, [STAFF_ROLE], identifier))
-
-    assert rv.status_code == HTTPStatus.CREATED
-    assert rv.json['filing']['header']['status'] == Filing.Status.PENDING.value
-    review = Review.get_review(rv.json['filing']['header']['filingId'])
-    assert review.contact_email is None
+    assert not Review.get_review(filing.id)
+    publish_mock.assert_not_called()
 
 
 def test_agm_extension_in_review_blocks_annual_report_and_agm_extension(session, client, jwt, mocker, requests_mock,
@@ -2547,6 +2487,7 @@ def test_agm_extension_in_review_blocks_annual_report_and_agm_extension(session,
     _, filing_json = _create_agm_extension_request(identifier, 1, {'totalApprovedExt': 6, 'extensionDuration': 6})
     _mock_agm_extension_review(mocker, requests_mock, monkeypatch, identifier)
     headers = create_header(jwt, [STAFF_ROLE], identifier)
+    mocker.patch('legal_api.services.agm_extension_review.publish_to_queue', return_value=None)
     rv = client.post(f'/api/v2/businesses/{identifier}/filings', json=filing_json, headers=headers)
     assert rv.json['filing']['header']['status'] == Filing.Status.PENDING.value
     hold_agm_extension_after_payment(Filing.find_by_id(rv.json['filing']['header']['filingId']))
@@ -2618,34 +2559,6 @@ def test_submit_agm_extension_review_not_enabled(session, client, jwt, mocker, r
         assert not Filing.get_filings_by_status(
             business.id, [Filing.Status.DRAFT.value, Filing.Status.AWAITING_REVIEW.value])
     publish_mock.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    'test_name, filing_type, status, source, feature_enabled, is_sandbox, expected',
-    [
-        ('AGM_EXTENSION', 'agmExtension', Filing.Status.DRAFT.value, Filing.Source.LEAR.value, True, False, True),
-        ('FEATURE_NOT_ENABLED', 'agmExtension', Filing.Status.DRAFT.value, Filing.Source.LEAR.value, False, False,
-         False),
-        ('SANDBOX', 'agmExtension', Filing.Status.DRAFT.value, Filing.Source.LEAR.value, True, True, False),
-        ('COLIN_FILING', 'agmExtension', Filing.Status.DRAFT.value, Filing.Source.COLIN.value, True, False, False),
-        ('ALREADY_HELD', 'agmExtension', Filing.Status.AWAITING_REVIEW.value, Filing.Source.LEAR.value, True, False,
-         False),
-        ('OTHER_FILING', 'agmLocationChange', Filing.Status.DRAFT.value, Filing.Source.LEAR.value, True, False,
-         False),
-    ]
-)
-def test_is_agm_extension_for_review(session, monkeypatch, test_name, filing_type, status, source, feature_enabled,
-                                     is_sandbox, expected):
-    """Assert that only a new AGM Extension request is held for a staff decision, once the feature is enabled."""
-    filing = Filing()
-    filing._filing_type = filing_type
-    filing._status = status
-    filing.source = source
-    mock_new_feature(monkeypatch, 'agmExtensionStaffReview', feature_enabled)
-    if is_sandbox:
-        mock_sandbox(monkeypatch)
-
-    assert ListFilingResource.is_agm_extension_for_review(filing) == expected
 
 
 @pytest.mark.parametrize(
