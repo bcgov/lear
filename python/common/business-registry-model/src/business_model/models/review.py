@@ -18,7 +18,7 @@ import copy
 from dataclasses import dataclass, field
 from enum import auto
 
-from sqlalchemy import func
+from sqlalchemy import and_, func, not_
 from sqlalchemy.dialects.postgresql import JSONB
 
 from business_model.utils.base import BaseEnum
@@ -131,16 +131,20 @@ class Review(db.Model):  # pylint: disable=too-many-instance-attributes
 
     @staticmethod
     def _filter_by_filing(query, review_filter):
-        """Return the query with the filters that go through the reviewed filing applied."""
-        if not (review_filter.filing_types or review_filter.legal_name):
-            return query
+        """Return the query with the filters that go through the reviewed filing applied.
 
+        A review whose filing still waits on its payment is left out: an AGM Extension request has its review
+        from the submit, but staff only decide on it once the pay queue has moved the filing from PENDING to
+        AWAITING_REVIEW.
+        """
         # pylint: disable=import-outside-toplevel; avoid circular import
         from .business import Business
         from .filing import Filing
 
-        # both filters go through the filing, so it is joined once
+        # every filter goes through the filing, so it is joined once
         query = query.join(Review.filing)
+        query = query.filter(not_(and_(Review.status == ReviewStatus.AWAITING_REVIEW,
+                                       Filing._status == Filing.Status.PENDING.value)))  # pylint: disable=protected-access
         if review_filter.filing_types:
             query = query.filter(
                 Filing._filing_type.in_(review_filter.filing_types))  # pylint: disable=protected-access

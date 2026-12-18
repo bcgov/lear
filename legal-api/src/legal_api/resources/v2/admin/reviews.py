@@ -127,7 +127,7 @@ def save_review(review_id: int):
     AWAITING_REVIEW/RESUBMITTED -> CHANGE_REQUESTED/APPROVED/REJECTED
     CHANGE_REQUESTED/APPROVED/REJECTED -> No changes allowed
 
-    AGM Extension
+    AGM Extension (once its payment is in)
     AWAITING_REVIEW -> APPROVED/REJECTED
     REJECTED -> APPROVED
     APPROVED -> No changes allowed
@@ -139,6 +139,10 @@ def save_review(review_id: int):
     filing = Filing.find_by_id(review.filing_id)
     business = Business.find_by_internal_id(filing.business_id)
     is_agm_extension = filing.filing_type == Filing.FILINGS["agmExtension"]["name"]
+
+    if is_agm_extension and filing.status == Filing.Status.PENDING.value:
+        # the pay queue holds the request at AWAITING_REVIEW once it is paid; until then staff do not decide on it
+        return jsonify({"message": "The request is not paid yet."}), HTTPStatus.BAD_REQUEST
 
     json_input = request.get_json()
     if message := get_decision_error(review, json_input, is_agm_extension):
@@ -174,8 +178,7 @@ def save_review(review_id: int):
     filing.set_review_decision(status_mapping[status])
 
     if is_agm_extension and filing.status == Filing.Status.PAID.value:
-        # the invoice was paid while the request was held, so the approved request goes to the filer from here;
-        # one whose payment is not in yet is PENDING and is sent on when that payment is
+        # the request was paid before staff saw it, so the approved request goes to the filer from here
         publish_to_queue(
             data={"filingMessage": {"filingIdentifier": filing.id}},
             subject=current_app.config.get("BUSINESS_FILER_TOPIC"),

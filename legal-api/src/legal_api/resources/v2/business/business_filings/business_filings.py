@@ -239,7 +239,7 @@ def saving_filings(body: FilingModel,  # noqa: PLR0911, PLR0912
         ListFilingResource.submit_filing_for_review(business, filing)
         response = {"isPaymentActionRequired": False}
     elif ListFilingResource.is_agm_extension_for_review(filing):
-        # held for a staff decision with its invoice, so the reply is built there
+        # opens the review and creates the invoice, so the reply is built there
         return ListFilingResource.submit_agm_extension_for_review(business, filing, payment_account_id)
     else:
         # complete filing
@@ -343,6 +343,10 @@ def patch_filings(identifier, filing_id=None):
         add_account_linking_key_header(headers)
         rv = requests.delete(url=payment_svc_url, headers=headers, timeout=20.0)
         if rv.status_code in (HTTPStatus.OK, HTTPStatus.ACCEPTED):
+            if (review := Review.get_review(filing.id)) and review.status == ReviewStatus.AWAITING_REVIEW:
+                # the request was waiting on this payment to reach staff (AGM Extension), so its review goes
+                # with the payment; a new submit opens a new one
+                db.session.delete(review)
             filing.reset_filing_to_draft()
 
     except (exceptions.ConnectionError, exceptions.Timeout) as err:
@@ -1413,7 +1417,11 @@ class ListFilingResource:  # pylint: disable=too-many-public-methods
             current_app.logger.info(f"Skipping email notification in sandbox for filing {filing.id}")
             return
 
-        # emailer notification
+        ListFilingResource._publish_review_email(business, filing, review)
+
+    @staticmethod
+    def _publish_review_email(business: Business | RegistrationBootstrap | None, filing: Filing, review: Review):
+        """Tell the emailer the filing reached the review status."""
         publish_to_queue(
             data={"email": {"filingId": filing.id, "type": filing.filing_type, "option": review.status.name}},
             subject=current_app.config.get("BUSINESS_EMAILER_TOPIC"),
@@ -1425,7 +1433,7 @@ class ListFilingResource:  # pylint: disable=too-many-public-methods
 
     @staticmethod
     def is_agm_extension_for_review(filing: Filing) -> bool:
-        """Return True when the AGM Extension request is to be held for a staff decision."""
+        """Return True when the AGM Extension request is decided by staff."""
         return (filing.filing_type == CoreFiling.FilingTypes.AGMEXTENSION.value
                 and filing.status == Filing.Status.DRAFT.value
                 and filing.source != Filing.Source.COLIN.value
@@ -1433,9 +1441,11 @@ class ListFilingResource:  # pylint: disable=too-many-public-methods
 
     @staticmethod
     def submit_agm_extension_for_review(business: Business, filing: Filing, payment_account_id: str | None):
-        """Hold the AGM Extension request for a staff decision, then create its invoice.
+        """Open the review of the AGM Extension request, then create its invoice.
 
-        The hold is written first, so the paid invoice cannot complete the filing before staff decide.
+        The request goes PENDING with its invoice like any filing. The pay queue finds the open review when the
+        payment lands and holds the request at AWAITING_REVIEW instead of completing it, so staff only see paid
+        requests. The review is written before the invoice so it is there when that payment message arrives.
         """
         submission_date = datetime.utcnow()
         eligibility = get_agm_extension_eligibility(
@@ -1455,28 +1465,18 @@ class ListFilingResource:  # pylint: disable=too-many-public-methods
             "goodStanding": business.good_standing
         }
         review.save()
-        filing.submit_filing_to_awaiting_review(submission_date)
 
         filing_types = ListFilingResource.get_filing_types(business, filing.filing_json)
         pay_msg, pay_code = ListFilingResource.create_invoice(business, filing, filing_types, jwt, payment_account_id)
         if pay_code != HTTPStatus.CREATED:
-            # no invoice, so the request goes back to a draft that can be submitted again
+            # no invoice, so the request stays a draft that can be submitted again, without a review
             db.session.delete(review)
-            filing.resubmission_date = None
-            filing.reset_filing_to_draft()
+            db.session.commit()
             reply = filing.json
             reply["errors"] = [pay_msg, ]
             return jsonify(reply), pay_code
 
-        # emailer notification
-        publish_to_queue(
-            data={"email": {"filingId": filing.id, "type": filing.filing_type, "option": review.status.name}},
-            subject=current_app.config.get("BUSINESS_EMAILER_TOPIC"),
-            identifier=business.identifier,
-            event_type=None,
-            message_id=None,
-            is_wrapped=False
-        )
+        ListFilingResource._publish_review_email(business, filing, review)
 
         reply = filing.json
         reply["filing"]["header"].update({**pay_msg, "reviewId": review.id})

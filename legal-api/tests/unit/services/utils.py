@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from typing import List, Union
 from business_model.models.address import Address
 from business_model.models.business import Business
+from business_model.models.filing import Filing
 from business_model.models.party_role import PartyRole
 from legal_api.services import flags
 from tests.unit.models import factory_business, factory_party_role
@@ -87,6 +88,13 @@ def mock_new_feature(monkeypatch, feature: str, enabled: bool):
         return flag_value(flag, *args, **kwargs)
 
     monkeypatch.setattr('legal_api.services.flags.value', _value)
+
+
+def hold_agm_extension_after_payment(filing: Filing):
+    """Hold a submitted AGM Extension request for staff the way the pay queue does once its payment is in."""
+    filing.payment_completion_date = datetime.now(timezone.utc)
+    filing._status = Filing.Status.AWAITING_REVIEW.value  # pylint: disable=protected-access
+    filing.save()
 
 
 def mock_sandbox(monkeypatch):

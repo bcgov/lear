@@ -64,6 +64,16 @@ def create_filing(session, filing_id, filing_type, payment_token, status="PENDIN
         raise err
 
 
+def create_review(session, filing_id, status):
+    """Insert the review staff decide on for the filing."""
+    now = datetime.now(timezone.utc)
+    sql = f"""
+    INSERT into reviews (id, filing_id, status, submission_date, creation_date)
+    VALUES ({filing_id}, {filing_id}, '{status}', '{now}', '{now}');
+    """
+    session.execute(text(sql))
+
+
 @pytest.mark.asyncio
 async def test_not_message(app, client):
     # ... same code as before
@@ -195,12 +205,40 @@ def get_filing_payment_state(session, filing_id):
 # rows saved by the worker stay in the test database for the whole run,
 # so every case has its own filing id
 @pytest.mark.parametrize(
-    "test_name, filing_id, filing_type, status, expected_status, published",
+    "test_name, filing_id, filing_type, status, review_status, expected_status, published",
     [
-        ("pending", 13, "annualReport", "PENDING", "PAID", True),
-        ("in review", 14, "agmExtension", "AWAITING_REVIEW", "AWAITING_REVIEW", False),
-        ("rejected", 15, "agmExtension", "REJECTED", "REJECTED", False),
-        ("approved", 16, "agmExtension", "APPROVED", "APPROVED", False),
+        ("pending", 13, "annualReport", "PENDING", None, "PAID", True),
+        (
+            "in review",
+            14,
+            "agmExtension",
+            "AWAITING_REVIEW",
+            "AWAITING_REVIEW",
+            "AWAITING_REVIEW",
+            False,
+        ),
+        ("rejected", 15, "agmExtension", "REJECTED", "REJECTED", "REJECTED", False),
+        ("approved", 16, "agmExtension", "APPROVED", "APPROVED", "APPROVED", False),
+        # the AGM Extension request is paid first, then held for staff
+        (
+            "paid before review",
+            17,
+            "agmExtension",
+            "PENDING",
+            "AWAITING_REVIEW",
+            "AWAITING_REVIEW",
+            False,
+        ),
+        # a continuation in is approved first, then paid
+        (
+            "paid after approval",
+            18,
+            "continuationIn",
+            "PENDING",
+            "APPROVED",
+            "PAID",
+            True,
+        ),
     ],
 )
 def test_worker_payment_by_filing_status(
@@ -211,10 +249,11 @@ def test_worker_payment_by_filing_status(
     filing_id,
     filing_type,
     status,
+    review_status,
     expected_status,
     published,
 ):
-    """Assert a filing in staff review keeps its status and is not published when its payment completes."""
+    """Assert a filing staff decide on is held or kept, not published, when its payment completes."""
     payment_token = random.SystemRandom().getrandbits(0x58)
     expected_publish_count = 1 if published else 0
 
@@ -228,6 +267,8 @@ def test_worker_payment_by_filing_status(
     emailer = mocker.patch("business_pay.resources.pay_filer.publish_to_emailer")
 
     create_filing(session, filing_id, filing_type, payment_token, status)
+    if review_status:
+        create_review(session, filing_id, review_status)
 
     rv = send_payment_message(app, payment_token, filing_id)
 
@@ -335,6 +376,25 @@ def test_worker_invoice_deleted_by_filing_status(
     assert (saved_token is None) == token_cleared
     filer.assert_not_called()
     emailer.assert_not_called()
+
+
+def test_worker_invoice_deleted_before_review(app, session, mocker):
+    """Assert a DELETED message resets an AGM Extension request waiting on its payment and drops its review."""
+    filing_id = 28
+    payment_token = random.SystemRandom().getrandbits(0x58)
+    mock_gcp_jwt(app, mocker)
+    filer = mocker.patch("business_pay.resources.pay_filer.publish_to_filer")
+
+    create_filing(session, filing_id, "agmExtension", payment_token, "PENDING")
+    create_review(session, filing_id, "AWAITING_REVIEW")
+
+    rv = send_deleted_message(app, payment_token, filing_id)
+
+    assert rv.status_code == HTTPStatus.OK
+    assert get_filing_status_and_token(session, filing_id) == ("DRAFT", None)
+    sql = text("SELECT count(*) FROM reviews WHERE filing_id = :filing_id")
+    assert session.execute(sql, {"filing_id": filing_id}).scalar() == 0
+    filer.assert_not_called()
 
 
 def test_worker_invoice_expired(app, session, mocker):

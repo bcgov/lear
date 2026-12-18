@@ -15,6 +15,9 @@
 from __future__ import annotations
 
 from enum import auto
+from typing import Optional
+
+from sqlalchemy.dialects.postgresql import JSONB
 
 from business_pay.utils import BaseEnum
 
@@ -39,10 +42,11 @@ class Review(db.Model):  # pylint: disable=too-many-instance-attributes
     id = db.Column(db.Integer, primary_key=True)
     nr_number = db.Column("nr_number", db.String(15))
     identifier = db.Column("identifier", db.String(50))
-    completing_party = db.Column("completing_party", db.String(150))
+    contact_email = db.Column("contact_email", db.String(150))
     status = db.Column("status", db.Enum(ReviewStatus), nullable=False)
     submission_date = db.Column("submission_date", db.DateTime(timezone=True))
     creation_date = db.Column("creation_date", db.DateTime(timezone=True))
+    meta = db.Column("meta", JSONB, nullable=True)
 
     # parent keys
     filing_id = db.Column(
@@ -53,3 +57,8 @@ class Review(db.Model):  # pylint: disable=too-many-instance-attributes
         """Save the object to the database immediately."""
         db.session.add(self)
         db.session.commit()
+
+    @classmethod
+    def get_review(cls, filing_id: int) -> Optional[Review]:
+        """Return the review of the filing, None when staff do not decide on it."""
+        return cls.query.filter_by(filing_id=filing_id).one_or_none()
