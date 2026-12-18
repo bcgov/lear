@@ -973,7 +973,14 @@ class FilingMeta:  # pylint: disable=too-few-public-methods
 
         name = names.get(business_revision.legal_type) if isinstance(names, MutableMapping) else names
 
-        if filing.filing_type in ("annualReport") and (year := FilingMeta.get_effective_display_year(filing.meta_data)):
+        if (
+            (filing.filing_type in ("annualReport") and
+             (year := FilingMeta.get_effective_display_year(filing.meta_data))) or
+            (filing.filing_type == "changeOfLiquidators" and
+             filing.filing_sub_type == "liquidationReport" and
+             filing.meta_data and
+             (year := filing.meta_data.get("changeOfLiquidators", {}).get("liquidationReportYear")))
+        ):
             name = f"{name} ({year})"
 
         elif filing.filing_type in ("correction") and filing.meta_data:

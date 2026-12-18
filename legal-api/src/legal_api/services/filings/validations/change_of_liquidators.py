@@ -53,6 +53,9 @@ def validate(business: Business, filing_json: dict) -> Error | None:
 
     msg.extend(_validate_liquidation_date(business, filing_json, filing_type, filing_sub_type))
 
+    if filing_sub_type == "liquidationReport":
+        msg.extend(_validate_liquidation_report_year(business, filing_data, filing_type))
+
     if filing_data.get("relationships"):
         msg.extend(_validate_liquidator_relationships(business, filing_json, filing_type, filing_sub_type))
 
@@ -73,6 +76,18 @@ def validate(business: Business, filing_json: dict) -> Error | None:
     if msg:
         return Error(HTTPStatus.BAD_REQUEST, msg)
     return None
+
+
+def _validate_liquidation_report_year(business: Business, filing_data: dict, filing_type: str) -> list:
+    """Validate the liquidation report year is one that can be filed now."""
+    lr_year = filing_data.get("liquidationReportYear")
+    if lr_year is None or lr_year in business.get_outstanding_lr_years():
+        return []
+
+    return [{
+        "error": _("Liquidation report year is not available to file."),
+        "path": f"/filing/{filing_type}/liquidationReportYear"
+    }]
 
 
 def _check_role_dates(

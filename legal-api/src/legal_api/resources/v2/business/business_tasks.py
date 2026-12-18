@@ -157,6 +157,8 @@ def construct_task_list(business: Business):
 
     tasks, order = _add_ar_tasks(business, tasks, order, pending_filings, agm_extension_in_review)
 
+    tasks, order = _add_lr_tasks(business, tasks, order, pending_filings)
+
     tasks, order = add_tr_tasks(business, tasks, order, pending_tr_type)
 
     tasks, order = _add_transition_task(business, warnings, tasks, order, pending_filings)
@@ -294,6 +296,24 @@ def _add_ar_tasks(business: Business, tasks: list, order: int, pending_filings: 
         next_ar_year += 1
         ar_min_date, ar_max_date = business.get_ar_dates(next_ar_year)
         ar_due_date = business.get_ar_due_date(next_ar_year)
+        order += 1
+
+    return tasks, order
+
+
+def _add_lr_tasks(business: Business, tasks: list, order: int, pending_filings: list):
+    """Add a Liquidation Report todo for every outstanding liquidation report year.
+
+    Liquidation reports can be filed in any order, so every outstanding year is enabled.
+    """
+    today = LegislationDatetime.as_legislation_timezone(datetime.now(UTC)).date()
+    # a year with a draft or payment-error liquidation report already shows that filing as its own task
+    started_lr_years = business.get_filed_lr_years([Filing.Status.DRAFT.value, Filing.Status.ERROR.value])
+    for lr_year in business.get_outstanding_lr_years(today):
+        if lr_year in started_lr_years:
+            continue
+        lr_min_date, lr_due_date = business.get_lr_dates(lr_year)
+        tasks.append(create_lr_todo(business, lr_year, lr_min_date, lr_due_date, order, not pending_filings))
         order += 1
 
     return tasks, order
@@ -500,6 +520,27 @@ def create_todo(business, ar_year, ar_min_date, ar_max_date, ar_due_date, order,
         "enabled": enabled
     }
     return todo
+
+
+def create_lr_todo(business, lr_year, lr_min_date, lr_due_date, order, enabled):  # noqa: PLR0913
+    """Return a Liquidation Report to-do JSON object."""
+    return {
+        "task": {
+            "todo": {
+                "business": business.json(),
+                "header": {
+                    "name": "changeOfLiquidators",
+                    "subType": "liquidationReport",
+                    "liquidationReportYear": lr_year,
+                    "status": "NEW",
+                    "lrMinDate": lr_min_date.isoformat(),
+                    "lrDueDate": lr_due_date.isoformat()
+                }
+            }
+        },
+        "order": order,
+        "enabled": enabled
+    }
 
 
 def create_incorporate_nr_todo(name_request, order, enabled):
