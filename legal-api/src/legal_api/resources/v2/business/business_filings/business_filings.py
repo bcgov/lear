@@ -343,6 +343,10 @@ def patch_filings(identifier, filing_id=None):
         add_account_linking_key_header(headers)
         rv = requests.delete(url=payment_svc_url, headers=headers, timeout=20.0)
         if rv.status_code in (HTTPStatus.OK, HTTPStatus.ACCEPTED):
+            if (review := Review.get_review(filing.id)) and review.status == ReviewStatus.AWAITING_REVIEW:
+                # the request was waiting on this payment to reach staff (AGM Extension), so its review goes
+                # with the payment; a new submit opens a new one
+                db.session.delete(review)
             filing.reset_filing_to_draft()
 
     except (exceptions.ConnectionError, exceptions.Timeout) as err:
@@ -1413,7 +1417,11 @@ class ListFilingResource:  # pylint: disable=too-many-public-methods
             current_app.logger.info(f"Skipping email notification in sandbox for filing {filing.id}")
             return
 
-        # emailer notification
+        ListFilingResource._publish_review_email(business, filing, review)
+
+    @staticmethod
+    def _publish_review_email(business: Business | RegistrationBootstrap | None, filing: Filing, review: Review):
+        """Tell the emailer the filing reached the review status."""
         publish_to_queue(
             data={"email": {"filingId": filing.id, "type": filing.filing_type, "option": review.status.name}},
             subject=current_app.config.get("BUSINESS_EMAILER_TOPIC"),
@@ -1444,13 +1452,11 @@ class ListFilingResource:  # pylint: disable=too-many-public-methods
             business, filing.filing_json["filing"]["agmExtension"], LegislationDatetime.datenow())
         warnings = get_eligibility_failures(filing.filing_json, eligibility)
 
-        if not (review := Review.get_review(filing.id)):
-            # a draft that still has a review from an earlier submit keeps it
-            review = Review()
-            review.filing_id = filing.id
-            review.creation_date = submission_date
+        review = Review()
+        review.filing_id = filing.id
         review.identifier = business.identifier
         review.status = ReviewStatus.AWAITING_REVIEW
+        review.creation_date = submission_date
         review.submission_date = submission_date
         review.contact_email = ListFilingResource._get_business_contact_email(business.identifier)
         review.meta = {
@@ -1470,15 +1476,7 @@ class ListFilingResource:  # pylint: disable=too-many-public-methods
             reply["errors"] = [pay_msg, ]
             return jsonify(reply), pay_code
 
-        # emailer notification
-        publish_to_queue(
-            data={"email": {"filingId": filing.id, "type": filing.filing_type, "option": review.status.name}},
-            subject=current_app.config.get("BUSINESS_EMAILER_TOPIC"),
-            identifier=business.identifier,
-            event_type=None,
-            message_id=None,
-            is_wrapped=False
-        )
+        ListFilingResource._publish_review_email(business, filing, review)
 
         reply = filing.json
         reply["filing"]["header"].update({**pay_msg, "reviewId": review.id})

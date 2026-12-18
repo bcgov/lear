@@ -2493,9 +2493,9 @@ def test_submit_agm_extension_for_review_failed_payment(session, client, jwt, mo
     publish_mock.assert_called_once()
 
 
-def test_resubmit_agm_extension_after_cancelled_payment(session, client, jwt, mocker, requests_mock, monkeypatch,
-                                                         mock_bearer_token):
-    """Assert that an AGM Extension request back in draft with its review keeps that review when resubmitted."""
+def test_cancel_agm_extension_payment_drops_review(session, client, jwt, mocker, requests_mock, monkeypatch,
+                                                   mock_bearer_token):
+    """Assert that cancelling the payment of an AGM Extension request drops the review that waited on it."""
     identifier = 'BC1234567'
     _, filing_json = _create_agm_extension_request(identifier, 1, {'totalApprovedExt': 6, 'extensionDuration': 6})
     mock_new_feature(monkeypatch, 'agmExtensionStaffReview', True)
@@ -2504,24 +2504,19 @@ def test_resubmit_agm_extension_after_cancelled_payment(session, client, jwt, mo
     requests_mock.post(current_app.config.get('PAYMENT_SVC_URL'),
                        json={'id': 21322, 'statusCode': 'COMPLETED', 'isPaymentActionRequired': False},
                        status_code=HTTPStatus.CREATED)
+    requests_mock.delete(f"{current_app.config.get('PAYMENT_SVC_URL')}/21322", status_code=HTTPStatus.ACCEPTED)
     requests_mock.get(f"{current_app.config.get('AUTH_SVC_URL')}/entities/{identifier}",
                       json={'contacts': [{'email': 'contact@example.com'}]})
     headers = create_header(jwt, [STAFF_ROLE], identifier)
     rv = client.post(f'/api/v2/businesses/{identifier}/filings', json=filing_json, headers=headers)
-    review_id = rv.json['filing']['header']['reviewId']
-    filing = Filing.find_by_id(rv.json['filing']['header']['filingId'])
+    filing_id = rv.json['filing']['header']['filingId']
+    assert Review.get_review(filing_id)
 
-    # back to a draft, with the review still there
-    filing._payment_token = None  # pylint: disable=protected-access
-    filing.save()
-    assert filing.status == Filing.Status.DRAFT.value
-
-    rv = client.put(f'/api/v2/businesses/{identifier}/filings/{filing.id}', json=filing_json, headers=headers)
+    rv = client.patch(f'/api/v2/businesses/{identifier}/filings/{filing_id}', json={}, headers=headers)
 
     assert rv.status_code == HTTPStatus.ACCEPTED
-    assert rv.json['filing']['header']['status'] == Filing.Status.PENDING.value
-    assert rv.json['filing']['header']['reviewId'] == review_id
-    assert Review.get_review(filing.id).status == ReviewStatus.AWAITING_REVIEW
+    assert rv.json['filing']['header']['status'] == Filing.Status.DRAFT.value
+    assert not Review.get_review(filing_id)
 
 
 @pytest.mark.parametrize(
