@@ -3,6 +3,9 @@
 .gitignore
 #!include:.gitignore
 
+# no migration job: keeps the Cloud Build migrations/ gate off, as the service .gcloudignore did
+/queue_services/business-emailer/migrations
+
 # not workspace members
 /colin-api
 /data-tool

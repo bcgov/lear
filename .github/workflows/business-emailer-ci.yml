@@ -8,6 +8,9 @@ on:
       - hotfix*
     paths:
       - "queue_services/business-emailer/**"
+      - "python/common/**"
+      - "pyproject.toml"
+      - "uv.lock"
   workflow_dispatch:
 
 defaults:
@@ -21,4 +24,6 @@ jobs:
     with:
       app_name: "business-emailer"
       working_directory: "./queue_services/business-emailer"
+      docker_context: "."
+      dockerfile: "queue_services/business-emailer/Dockerfile"
       codecov_flag: "business-emailer"

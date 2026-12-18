@@ -8,6 +8,8 @@ on:
       - hotfix*
     paths:
       - "queue_services/business-pay/**"
+      - "pyproject.toml"
+      - "uv.lock"
   workflow_dispatch:
 
 defaults:
@@ -21,4 +23,6 @@ jobs:
     with:
       app_name: "business-pay"
       working_directory: "./queue_services/business-pay"
+      docker_context: "."
+      dockerfile: "queue_services/business-pay/Dockerfile"
       codecov_flag: "business-pay"
