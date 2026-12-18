@@ -54,7 +54,7 @@ semver>=3.0.0  # Upgraded to satisfy Prefect 3.x and LaunchDarkly 9.x
 sentry-sdk[flask]
 six==1.15.0
 strict-rfc3339==0.7
-urllib3==1.26.11
+urllib3==2.8.0
 minio==7.0.2
 PyPDF2==1.26.0
 reportlab>=4.4.9  # Upgraded to prevent C compilation failure on 3.13
