@@ -39,7 +39,7 @@ itsdangerous>=2.0.0
 jsonschema==4.19.0
 launchdarkly-server-sdk>=9.10.0  # Upgraded to fix semver conflict
 pyRFC3339==1.1
-pyasn1==0.4.8
+pyasn1==0.6.5
 pycountry==20.7.3
 pydantic>=2.7,<3.0.0
 pyjwt==2.8.0
