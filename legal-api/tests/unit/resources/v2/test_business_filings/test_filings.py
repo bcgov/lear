@@ -2487,7 +2487,7 @@ def test_agm_extension_in_review_blocks_annual_report_and_agm_extension(session,
     _, filing_json = _create_agm_extension_request(identifier, 1, {'totalApprovedExt': 6, 'extensionDuration': 6})
     _mock_agm_extension_review(mocker, requests_mock, monkeypatch, identifier)
     headers = create_header(jwt, [STAFF_ROLE], identifier)
-    mocker.patch('legal_api.services.agm_extension_review.publish_to_queue', return_value=None)
+    mocker.patch('legal_api.services.event_publisher.publish_to_queue', return_value=None)
     rv = client.post(f'/api/v2/businesses/{identifier}/filings', json=filing_json, headers=headers)
     assert rv.json['filing']['header']['status'] == Filing.Status.PENDING.value
     hold_agm_extension_after_payment(Filing.find_by_id(rv.json['filing']['header']['filingId']))

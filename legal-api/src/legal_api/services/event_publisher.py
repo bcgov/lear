@@ -94,3 +94,15 @@ def publish_to_queue(  # noqa: PLR0913
             data, subject, identifier, event_type, message_id
         )
         current_app.logger.error(err)
+
+
+def publish_review_email(filing, review, identifier: str | None) -> None:
+    """Tell the emailer the filing reached the review status."""
+    publish_to_queue(
+        data={"email": {"filingId": filing.id, "type": filing.filing_type, "option": review.status.name}},
+        subject=current_app.config.get("BUSINESS_EMAILER_TOPIC"),
+        identifier=identifier,
+        event_type=None,
+        message_id=None,
+        is_wrapped=False
+    )

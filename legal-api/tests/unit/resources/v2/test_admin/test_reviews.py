@@ -111,7 +111,7 @@ def submit_agm_extension_request(client, jwt, mocker, requests_mock, monkeypatch
     filing_json['filing']['agmExtension'] = {'year': str(now.year), 'isFirstAgm': True, 'extReqForAgmYear': False}
 
     mock_new_feature(monkeypatch, 'agmExtensionStaffReview', True)
-    mocker.patch('legal_api.services.agm_extension_review.publish_to_queue', return_value=None)
+    mocker.patch('legal_api.services.event_publisher.publish_to_queue', return_value=None)
     requests_mock.post(current_app.config.get('PAYMENT_SVC_URL'),
                        json={'id': 21322, 'statusCode': 'COMPLETED', 'isPaymentActionRequired': False},
                        status_code=HTTPStatus.CREATED)

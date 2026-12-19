@@ -78,7 +78,7 @@ from legal_api.services.authz import (
     is_draft_rebase_scoped_filing,
 )
 from legal_api.services.draft_rebase import DraftRebaseService
-from legal_api.services.event_publisher import publish_to_queue
+from legal_api.services.event_publisher import publish_review_email, publish_to_queue
 from legal_api.services.filings import validate
 from legal_api.services.filings.validations.agm_extension import set_granted_extension
 from legal_api.services.permissions import PermissionService
@@ -1404,20 +1404,7 @@ class ListFilingResource:  # pylint: disable=too-many-public-methods
             current_app.logger.info(f"Skipping email notification in sandbox for filing {filing.id}")
             return
 
-        ListFilingResource._publish_review_email(business, filing, review)
-
-    @staticmethod
-    def _publish_review_email(business: Business | RegistrationBootstrap | None, filing: Filing, review: Review):
-        """Tell the emailer the filing reached the review status."""
-        publish_to_queue(
-            data={"email": {"filingId": filing.id, "type": filing.filing_type, "option": review.status.name}},
-            subject=current_app.config.get("BUSINESS_EMAILER_TOPIC"),
-            identifier=business.identifier if business else None,
-            event_type=None,
-            message_id=None,
-            is_wrapped=False
-        )
-
+        publish_review_email(filing, review, business.identifier if business else None)
 
     @staticmethod
     def _get_address_from_withdrawn_new_business_filing(business: Business, filing: Filing):

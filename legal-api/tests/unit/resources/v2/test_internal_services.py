@@ -168,7 +168,7 @@ def _mock_hold(mocker, requests_mock, monkeypatch, identifier, enabled=True, aut
     mock_new_feature(monkeypatch, 'agmExtensionStaffReview', enabled)
     requests_mock.get(f"{current_app.config.get('AUTH_SVC_URL')}/entities/{identifier}",
                       **(auth_response or {'json': {'contacts': [{'email': 'contact@example.com'}]}}))
-    return mocker.patch('legal_api.services.agm_extension_review.publish_to_queue', return_value=None)
+    return mocker.patch('legal_api.services.event_publisher.publish_to_queue', return_value=None)
 
 
 def test_hold_agm_extension_for_review(session, client, jwt, mocker, requests_mock, monkeypatch, mock_bearer_token):
@@ -268,6 +268,25 @@ def test_hold_agm_extension_without_contact_email(session, client, jwt, mocker, 
 
     assert rv.status_code == HTTPStatus.OK
     assert Review.get_review(filing.id).contact_email is None
+
+
+def test_hold_agm_extension_not_awaiting_payment(session, client, jwt, mocker, requests_mock, monkeypatch,
+                                                 mock_bearer_token):
+    """Assert a request whose payment is already in cannot be held, and nothing is written."""
+    identifier = 'BC1234567'
+    _, filing = _paid_agm_extension_request(identifier)
+    filing.payment_completion_date = datetime.now(UTC)
+    filing.save()
+    assert filing.status == Filing.Status.PAID.value
+    publish_mock = _mock_hold(mocker, requests_mock, monkeypatch, identifier)
+
+    rv = client.post(f'/api/v2/internal/filings/{filing.id}/agm-extension-review',
+                     headers=create_header(jwt, [UserRoles.system]))
+
+    assert rv.status_code == HTTPStatus.FORBIDDEN
+    assert Filing.find_by_id(filing.id).status == Filing.Status.PAID.value
+    assert not Review.get_review(filing.id)
+    publish_mock.assert_not_called()
 
 
 def test_hold_agm_extension_not_found(session, client, jwt):

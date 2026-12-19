@@ -24,7 +24,7 @@ from requests import exceptions
 from business_account import AccountService
 from business_common.utils.legislation_datetime import LegislationDatetime
 from business_model.models import Business, Filing, Review, ReviewStatus, User
-from legal_api.services.event_publisher import publish_to_queue
+from legal_api.services.event_publisher import publish_review_email
 from legal_api.services.filings.validations.agm_extension import (
     get_agm_extension_eligibility,
     get_eligibility_failures,
@@ -53,6 +53,7 @@ def hold_for_staff_review(filing: Filing) -> Review | None:
         business, agm_extension, LegislationDatetime.as_legislation_timezone(submission_date).date())
     warnings = get_eligibility_failures(filing.filing_json, eligibility)
 
+    filing.hold_for_review()
     review = Review()
     review.filing_id = filing.id
     review.identifier = business.identifier
@@ -66,16 +67,8 @@ def hold_for_staff_review(filing: Filing) -> Review | None:
         "goodStanding": business.good_standing
     }
     review.save()
-    filing.hold_for_review()
 
-    publish_to_queue(
-        data={"email": {"filingId": filing.id, "type": filing.filing_type, "option": review.status.name}},
-        subject=current_app.config.get("BUSINESS_EMAILER_TOPIC"),
-        identifier=business.identifier,
-        event_type=None,
-        message_id=None,
-        is_wrapped=False
-    )
+    publish_review_email(filing, review, business.identifier)
     return review
 
 
