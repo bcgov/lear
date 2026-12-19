@@ -174,19 +174,9 @@ async def worker():
 
     logger.info(f"processing payment: {payment_token.id}")
 
-    if (
-        filing.filing_type in STAFF_REVIEW_AFTER_PAYMENT_FILING_TYPES
-        and filing.status not in REVIEW_STATUSES
-    ):
-        # asked before the payment is recorded: a recorded payment is never processed again,
-        # so a failed call must leave the whole message on the Q to be retried
-        try:
-            held = legal_api.hold_for_staff_review(filing.id)
-        except legal_api.LegalApiError as err:
-            logger.error(f"Put Back on Queue - {err}")
-            return {}, HTTPStatus.INTERNAL_SERVER_ERROR
-        if held:
-            filing.status = Filing.Status.AWAITING_REVIEW
+    if not hold_for_staff_review(filing):
+        # legal-api could not be asked, so the whole message is retried
+        return {}, HTTPStatus.INTERNAL_SERVER_ERROR
 
     # setting the payment_completion_date, marks the filing as paid
     # in the unlikely event that the CE time is null, use now()
@@ -226,6 +216,28 @@ class PaymentToken:
     status_code: Optional[str] = None
     filing_identifier: Optional[str] = None
     corp_type_code: Optional[str] = None
+
+
+def hold_for_staff_review(filing: Filing) -> bool:
+    """Have legal-api hold a paid filing that staff decide on, before its payment is recorded.
+
+    A recorded payment is never processed again, so legal-api is asked first and a failed call
+    returns False to leave the message on the queue. A held filing is kept at AWAITING_REVIEW
+    by the review guard that follows; any other filing is untouched.
+    """
+    if (
+        filing.filing_type not in STAFF_REVIEW_AFTER_PAYMENT_FILING_TYPES
+        or filing.status in REVIEW_STATUSES
+    ):
+        return True
+    try:
+        held = legal_api.hold_for_staff_review(filing.id)
+    except legal_api.LegalApiError as err:
+        logger.error(f"Put Back on Queue - {err}")
+        return False
+    if held:
+        filing.status = Filing.Status.AWAITING_REVIEW
+    return True
 
 
 def process_invoice_deleted(payment_token: PaymentToken):
