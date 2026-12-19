@@ -19,6 +19,7 @@ from flask_cors import cross_origin
 
 from business_common.utils.datetime import date, datetime
 from business_model.models import Business, Filing, User, UserRoles
+from legal_api.exceptions import BusinessException
 from legal_api.resources.v2.business.business_filings.business_filings import ListFilingResource
 from legal_api.services import agm_extension_review
 from legal_api.services.event_publisher import publish_to_queue
@@ -48,7 +49,10 @@ def hold_agm_extension_for_review(filing_id: int):
     if not filing or filing.filing_type != Filing.FILINGS["agmExtension"]["name"]:
         return jsonify({"message": "AGM Extension filing not found."}), HTTPStatus.NOT_FOUND
 
-    review = agm_extension_review.hold_for_staff_review(filing)
+    try:
+        review = agm_extension_review.hold_for_staff_review(filing)
+    except BusinessException as err:
+        return jsonify({"message": err.error}), err.status_code
     return jsonify({"held": review is not None, "reviewId": review.id if review else None}), HTTPStatus.OK
 
 
