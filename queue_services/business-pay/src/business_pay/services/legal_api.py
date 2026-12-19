@@ -35,28 +35,14 @@
 from http import HTTPStatus
 
 import requests
+from business_account import AccountService
 from flask import current_app
+
+LEGAL_API_TIMEOUT = 20
 
 
 class LegalApiError(Exception):
     """legal-api did not answer the call, so the queue message has to be retried."""
-
-
-def _service_account_token() -> str:
-    """Return a bearer token for the entity service account."""
-    res = requests.post(
-        url=current_app.config.get("ACCOUNT_SVC_AUTH_URL"),
-        data="grant_type=client_credentials",
-        headers={"content-type": "application/x-www-form-urlencoded"},
-        auth=(
-            current_app.config.get("ACCOUNT_SVC_CLIENT_ID"),
-            current_app.config.get("ACCOUNT_SVC_CLIENT_SECRET"),
-        ),
-        timeout=current_app.config.get("ACCOUNT_SVC_TIMEOUT", 20),
-    )
-    if not (token := res.json().get("access_token") if res.ok else None):
-        raise LegalApiError(f"no service account token: {res.status_code}")
-    return token
 
 
 def hold_for_staff_review(filing_id: int) -> bool:
@@ -67,10 +53,12 @@ def hold_for_staff_review(filing_id: int) -> bool:
     """
     url = f"{current_app.config.get('LEGAL_API_URL')}/internal/filings/{filing_id}/agm-extension-review"
     try:
+        if not (token := AccountService.get_bearer_token()):
+            raise LegalApiError(f"no service account token for filing {filing_id}")
         res = requests.post(
             url=url,
-            headers={"Authorization": f"Bearer {_service_account_token()}"},
-            timeout=current_app.config.get("ACCOUNT_SVC_TIMEOUT", 20),
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=LEGAL_API_TIMEOUT,
         )
     except requests.RequestException as err:
         raise LegalApiError(

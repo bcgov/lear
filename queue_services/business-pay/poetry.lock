@@ -293,6 +293,31 @@ files = [
 ]
 
 [[package]]
+name = "business-registry-account"
+version = "0.1.2"
+description = ""
+optional = false
+python-versions = ">=3.13,<3.14"
+groups = ["main"]
+files = []
+develop = false
+
+[package.dependencies]
+datedelta = ">=1.4,<2.0"
+flask = ">=3.1.0,<4.0.0"
+flask-jwt-oidc = ">=0.8.0,<1.0.0"
+python-dotenv = ">=1.1.0,<2.0.0"
+pytz = ">=2026.2,<2027.0"
+requests = ">=2.32.3,<3.0.0"
+
+[package.source]
+type = "git"
+url = "https://github.com/bcgov/lear.git"
+reference = "HEAD"
+resolved_reference = "d553edee3f97f2a6c2def28b8e5057206b9516cb"
+subdirectory = "python/common/business-registry-account"
+
+[[package]]
 name = "cachelib"
 version = "0.13.0"
 description = "A collection of cache libraries in the same API interface."
@@ -799,6 +824,18 @@ sdist = ["build (>=1.0.0)"]
 ssh = ["bcrypt (>=3.1.5)"]
 test = ["certifi (>=2024)", "cryptography-vectors (==46.0.3)", "pretend (>=0.7)", "pytest (>=7.4.0)", "pytest-benchmark (>=4.0)", "pytest-cov (>=2.10.1)", "pytest-xdist (>=3.5.0)"]
 test-randomorder = ["pytest-randomly"]
+
+[[package]]
+name = "datedelta"
+version = "1.4"
+description = "Like datetime.timedelta, for date arithmetic."
+optional = false
+python-versions = ">=3.6,<4.0"
+groups = ["main"]
+files = [
+    {file = "datedelta-1.4-py3-none-any.whl", hash = "sha256:9f7a8a2bd80d29d6cfe1036990979ea404c8e1ddbc5a73cff74d283186d12b4d"},
+    {file = "datedelta-1.4.tar.gz", hash = "sha256:3f1ef319ead642a76a3cab731917bf14a0ced0d91943f33ff57ae615837cab97"},
+]
 
 [[package]]
 name = "dnspython"
@@ -2734,4 +2771,4 @@ tomli = "*"
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.13,<3.14"
-content-hash = "e549f9a696da9f40a6b2000e86d2c6ce1ca55abbf446f0a95e03846dc058f0aa"
+content-hash = "59cd943d233c8a723972e1cb160314782900b4f7aa75f228a397edf6b9656d08"
