@@ -152,20 +152,7 @@ async def worker():
     if not (
         filing := Filing.get_filing_by_payment_token(pay_token=str(payment_token.id))
     ):
-        if (
-            payment_token.filing_identifier is None
-            and payment_token.corp_type_code == "BC"
-        ):
-            logger.debug(
-                f"Take Off Queue - BOGUS Filing Not Found: {payment_token} for : {str(ce)}"
-            )
-            return {}, HTTPStatus.OK
-
-        logger.debug(
-            f"Put Back on Queue - Filing Not Found: {payment_token} for : {str(ce)}"
-        )
-        # The payment token might not be there yet, put back on Q
-        return {}, HTTPStatus.NOT_FOUND
+        return filing_not_found(payment_token, ce)
 
     if filing.payment_completion_date:
         # Already processed, so don't do anything but remove from Q
@@ -216,6 +203,21 @@ class PaymentToken:
     status_code: Optional[str] = None
     filing_identifier: Optional[str] = None
     corp_type_code: Optional[str] = None
+
+
+def filing_not_found(payment_token: PaymentToken, ce: SimpleCloudEvent):
+    """Knock a bogus payment off the queue, put any other one back until its filing is there."""
+    if payment_token.filing_identifier is None and payment_token.corp_type_code == "BC":
+        logger.debug(
+            f"Take Off Queue - BOGUS Filing Not Found: {payment_token} for : {str(ce)}"
+        )
+        return {}, HTTPStatus.OK
+
+    logger.debug(
+        f"Put Back on Queue - Filing Not Found: {payment_token} for : {str(ce)}"
+    )
+    # The payment token might not be there yet, put back on Q
+    return {}, HTTPStatus.NOT_FOUND
 
 
 def hold_for_staff_review(filing: Filing) -> bool:
