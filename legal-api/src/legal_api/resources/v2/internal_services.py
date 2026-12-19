@@ -37,12 +37,12 @@ def get_future_effective_filing_ids():
 
 
 @bp.route("/filings/<int:filing_id>/agm-extension-review", methods=["POST"])
-@cross_origin()
 @jwt.has_one_of_roles([UserRoles.system])
 def hold_agm_extension_for_review(filing_id: int):
     """Hold a paid AGM Extension request for a staff decision, when staff decide on it.
 
     Called by business-pay once the payment is in, before it records the payment. Idempotent.
+    Service to service, so no browser and no CORS.
     """
     filing = Filing.find_by_id(filing_id)
     if not filing or filing.filing_type != Filing.FILINGS["agmExtension"]["name"]:
