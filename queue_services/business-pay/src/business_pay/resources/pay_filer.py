@@ -206,7 +206,7 @@ class PaymentToken:
 
 
 def filing_not_found(payment_token: PaymentToken, ce: SimpleCloudEvent):
-    """Knock a bogus payment off the queue, put any other one back until its filing is there."""
+    """Drop a payment that names no filing, put any other one back until its filing is there."""
     if payment_token.filing_identifier is None and payment_token.corp_type_code == "BC":
         logger.debug(
             f"Take Off Queue - BOGUS Filing Not Found: {payment_token} for : {str(ce)}"
