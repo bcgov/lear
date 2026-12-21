@@ -7,7 +7,7 @@
 BC Registries Names Business Filer Service
 
 ## Technology Stack Used
-* poetry
+* uv (workspace member, see the repository README)
 * Python, Flask
 * Postgres -  SQLAlchemy, psycopg2-binary & alembic
 

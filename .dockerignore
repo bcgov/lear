@@ -22,6 +22,11 @@
 **/Dockerfile*
 **/.dockerignore
 **/Makefile
+**/k8s
+
+# kept out of the images, as the per-service .dockerignore files did
+queue_services/business-emailer/migrations
+queue_services/business-pay/flags.json
 
 # not workspace members
 colin-api

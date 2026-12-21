@@ -8,6 +8,7 @@ on:
       - hotfix*
     paths:
       - "queue_services/business-bn/**"
+      - "python/common/**"
   workflow_dispatch:
     inputs:
       target:
@@ -37,6 +38,7 @@ jobs:
       target: ${{ inputs.target }}
       app_name: "business-bn"
       working_directory: "./queue_services/business-bn"
+      build_context: "."
       redeploy: ${{ inputs.redeploy }}
     secrets:
       WORKLOAD_IDENTIFY_POOLS_PROVIDER: ${{ secrets.WORKLOAD_IDENTIFY_POOLS_PROVIDER }}

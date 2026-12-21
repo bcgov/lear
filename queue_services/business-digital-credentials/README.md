@@ -7,7 +7,7 @@
 BC Registries - Digital Business Card credentials queue service
 
 ## Technology Stack Used
-* poetry
+* uv (workspace member, see the repository README)
 * Python, Flask
 * Postgres -  SQLAlchemy, psycopg2-binary & alembic
 
@@ -32,7 +32,7 @@ If you need to make changes to dependent modules (such as the ones in python/com
 **Test**
 
 ```
-poetry install
+uv sync
 make lint 
 make test
 ```
