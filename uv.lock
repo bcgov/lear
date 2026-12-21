@@ -668,9 +668,10 @@ test = [
 
 [[package]]
 name = "business-pay"
-version = "1.0.6"
+version = "1.0.7"
 source = { editable = "queue_services/business-pay" }
 dependencies = [
+    { name = "business-registry-account" },
     { name = "cloud-sql-connector" },
     { name = "dpath" },
     { name = "flask", extra = ["async"] },
@@ -682,6 +683,7 @@ dependencies = [
     { name = "launchdarkly-server-sdk" },
     { name = "pg8000" },
     { name = "python-dotenv" },
+    { name = "requests" },
     { name = "structured-logging" },
 ]
 
@@ -698,6 +700,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "business-registry-account", editable = "python/common/business-registry-account" },
     { name = "cloud-sql-connector", git = "https://github.com/bcgov/sbc-connect-common.git?subdirectory=python%2Fcloud-sql-connector&branch=main" },
     { name = "dpath", specifier = ">=2.2.0,<3.0.0" },
     { name = "flask", extras = ["async"], specifier = ">=3.1.2,<4.0.0" },
@@ -709,6 +712,7 @@ requires-dist = [
     { name = "launchdarkly-server-sdk", specifier = ">=9.10.0,<10.0.0" },
     { name = "pg8000", specifier = ">=1.31.2,<2.0.0" },
     { name = "python-dotenv", specifier = ">=1.1.0,<2.0.0" },
+    { name = "requests", specifier = ">=2.32.0,<3.0.0" },
     { name = "structured-logging", git = "https://github.com/bcgov/sbc-connect-common.git?subdirectory=python%2Fstructured-logging&branch=main" },
 ]
 
@@ -1749,7 +1753,7 @@ wheels = [
 
 [[package]]
 name = "legal-api"
-version = "3.1.97"
+version = "3.1.98"
 source = { editable = "legal-api" }
 dependencies = [
     { name = "business-model" },
