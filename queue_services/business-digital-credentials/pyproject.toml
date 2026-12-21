@@ -1,6 +1,6 @@
 [project]
 name = "business-digital-credentials"
-version = "0.2.4"
+version = "0.2.5"
 description = "This module is the service worker for handling events that deal with Digital Business Card credential tasks."
 authors = [{name = "Lucas O'Neil", email = "lucasoneil@gmail.com"}]
 license = {text = "BSD-3-Clause"}
