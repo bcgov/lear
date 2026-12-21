@@ -2027,3 +2027,25 @@ def test_court_order_updated(prev_court_order, court_order, file_num_changed, ef
 def test_delivery_same_as_mailing(mailing, delivery, expected):
     """Assert delivery same as mailing works as expected."""
     assert Report._delivery_same_as_mailing(mailing, delivery) is expected
+
+
+@pytest.mark.parametrize('prev_party_json, party, expected', [
+    (None, None, False),
+    ({'officer': {'name': 'test@gmail.com'}}, None, False),
+    (None, {'officer': {'name': 'test@gmail.com'}}, False),
+    ({'officer': {'name': 'test@gmail.com'}}, {'officer': {'name': 'test@gmail.com'}}, False),
+    ({'officer': {'email': 'test@gmail.com'}}, None, False),
+    ({'officer': {'name': 'test@gmail.com'}}, {'officer': {'email': 'test@gmail.com'}}, True),
+    ({'officer': {'email': 'test@gmail.com'}}, {'officer': {'name': 'test@gmail.com'}}, True),
+    ({'officer': {'email': 'test@gmail.com'}}, {'officer': {'email': 'test@gmail.com'}}, False),
+    ({'officer': {'email': 'test1@gmail.com'}}, {'officer': {'email': 'test@gmail.com'}}, True),
+    ({'officer': {'email': 'test@gmail.com'}}, {'officer': {'email': 'test1@gmail.com'}}, True),
+])
+def test_party_email_changed(prev_party_json, party, expected):
+    """Assert setting party email modified works as expected."""
+    Report._set_party_email_changed(prev_party_json, party)
+    if party:
+        if expected:
+            assert party.get("emailChanged")
+        else:
+            assert "emailChanged" not in party

@@ -1,3 +1,22 @@
+{% set completing_party_name = namespace(value='') %}
+{% if parties %}
+{% for party in parties %}
+    {% for party_role in party.roles %}
+        {% if party_role.roleType in ['Completing Party'] %}
+            {% if party.officer.organizationName %}
+                {% set completing_party_name.value = party.officer.organizationName %}
+            {% elif party.officer.firstName and party.officer.middleName %}
+                {% set completing_party_name.value = party.officer.lastName ~ ', ' ~ party.officer.firstName ~ ' ' ~  party.officer.middleName %}
+            {% elif party.officer.firstName %}
+                {% set completing_party_name.value = party.officer.lastName ~ ', ' ~ party.officer.firstName %}
+            {% else %}
+                {% set completing_party_name.value = party.officer.lastName %}
+            {% endif %}
+        {% endif %}
+    {% endfor %}        
+{% endfor %}         
+{% endif %}
+
 <div class="business-details-container">
     <table class="business-details-table" role="presentation">
         <tr>
@@ -12,6 +31,9 @@
                 {% if correction.resolutionDate is defined %}
                     <div class="bold pt-2">Resolution Date:</div>
                 {% endif %}
+                {% if completing_party_name.value != '' %}
+                    <div class="bold pt-2">Completing Party:</div>
+                {% endif %}
             </td>
             <td>
                 <div>{{business.identifier}}</div>
@@ -19,6 +41,9 @@
                 <div class="pt-2">{{effective_date_time}}</div>
                 {% if correction.resolutionDate is defined %}
                     <div class="pt-2">{{correction.resolutionDate}}</div>
+                {% endif %}
+                {% if completing_party_name.value != '' %}
+                    <div class="capitalize-text pt-2">{{completing_party_name.value}}</div>
                 {% endif %}
             </td>
             <td class="business-details-registar-td">
