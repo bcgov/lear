@@ -15,24 +15,15 @@ to setup your local development environment.
    clashes,
    set up a virtual environment to install the Python packages used by this project.
 
-## Poetry
+## uv
 
-You may prefer to have the vitrual-environment in the project home. To do that, tell poetry to use a local .venv before
-installing.
-
-```shell
-poetry config virtualenvs.in-project true
-```
+This job is a member of the repository's uv workspace (see the repository README). From this directory:
 
 ```shell
-poetry install
+uv sync
 ```
 
-You can issue any command in the current environment, via poetry's shell
-
-```shell
-source $(poetry env activate)
-```
+Run any command in that environment with `uv run`, for example `uv run pytest`.
 
 ### Run the job
 

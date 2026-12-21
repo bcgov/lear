@@ -12,19 +12,25 @@ dependencies = [
     "python-dotenv (>=1.1.0,<2.0.0)",
     "pytz (>=2026.2,<2027.0)",
     "python-dateutil>=2.9.0",
-    "structured-logging @ git+https://github.com/bcgov/sbc-connect-common.git@main#subdirectory=python/structured-logging",
-    "business-registry-account @ git+https://github.com/bcgov/lear.git@main#subdirectory=python/common/business-registry-account",
-    "gcp-queue @ git+https://github.com/bcgov/sbc-connect-common.git@main#subdirectory=python/gcp-queue",
+    "structured-logging",
+    "business-registry-account",
+    "gcp-queue",
 ]
 
-[tool.poetry.group.dev.dependencies]
-ruff = "^0.11.2"
+[dependency-groups]
+test = [
+    "pytest (>=8.3.5,<9.0.0)",
+    "pytest-mock (>=3.14.0,<4.0.0)",
+    "requests-mock (>=1.12.1,<2.0.0)",
+    "pytest-cov (>=6.1.0,<8.0.0)",
+]
+dev = [
+    {include-group = "test"},
+    "ruff (>=0.11.2,<0.12.0)",
+]
 
-[tool.poetry.group.test.dependencies]
-pytest = "^8.3.5"
-pytest-mock = "^3.14.0"
-requests-mock = "^1.12.1"
-pytest-cov = "^6.1.0"
+[tool.uv]
+package = true
 
 [tool.ruff]
 # Exclude a variety of commonly ignored directories.
@@ -164,3 +170,7 @@ exclude_lines = [
     'if __name__ == "__main__":',
 ]
 
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"

@@ -8,6 +8,8 @@ on:
       - hotfix*
     paths:
       - "gcp-jobs/expired-limited-restoration/**"
+      - "pyproject.toml"
+      - "uv.lock"
   workflow_dispatch:
 
 defaults:
@@ -21,4 +23,6 @@ jobs:
     with:
       app_name: "business-expired-limited-restoration"
       working_directory: "./gcp-jobs/expired-limited-restoration"
+      docker_context: "."
+      dockerfile: "gcp-jobs/expired-limited-restoration/Dockerfile"
       codecov_flag: "business-expired-limited-restoration"

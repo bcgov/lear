@@ -8,6 +8,7 @@ on:
       - hotfix*
     paths:
       - "gcp-jobs/bn-retry/**"
+      - "python/common/**"
   workflow_dispatch:
     inputs:
       target:
@@ -36,6 +37,7 @@ jobs:
       target: ${{ inputs.target }}
       app_name: "business-bn-retry"
       working_directory: "./gcp-jobs/bn-retry"
+      build_context: "."
       redeploy: ${{ inputs.redeploy }}
     secrets:
       WORKLOAD_IDENTIFY_POOLS_PROVIDER: ${{ secrets.WORKLOAD_IDENTIFY_POOLS_PROVIDER }}

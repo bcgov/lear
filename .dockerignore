@@ -30,6 +30,7 @@ queue_services/business-pay/flags.json
 
 # not workspace members
 colin-api
+gcp-jobs/furnishings
 data-tool
 docs
 jobs

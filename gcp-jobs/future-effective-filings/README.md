@@ -25,25 +25,12 @@ to setup your local development environment.
 ## NOTE ABOUT REQS
 This job is on python 3.12 instead of 3.13 because spacy won't work as of the time of writing on python 3.13
 
-## Poetry
-You may prefer to have the vitrual-environment in the project home. To do that, tell poetry to use a local .venv before installing.
+## uv
+
+This job is a member of the repository's uv workspace (see the repository README). From this directory:
+
 ```shell
-poetry config virtualenvs.in-project true
-```
-```shell
-poetry install
+uv sync
 ```
 
-You can issue any command in the current environment, via poetry's shell
-```shell
-source $(poetry env activate)
-```
-
-### Aside: faster local dev?
-change the git installed services to the local versions and rebuild the lockfile
-```bash
-poetry lock
-```
-remember to switch them back before the final PR
-
-
+Run any command in that environment with `uv run`, for example `uv run pytest`.

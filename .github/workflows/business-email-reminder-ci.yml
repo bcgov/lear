@@ -8,6 +8,9 @@ on:
       - hotfix*
     paths:
       - "gcp-jobs/email-reminder/**"
+      - "python/common/**"
+      - "pyproject.toml"
+      - "uv.lock"
   workflow_dispatch:
 
 defaults:
@@ -21,4 +24,6 @@ jobs:
     with:
       app_name: "business-email-reminder"
       working_directory: "./gcp-jobs/email-reminder"
+      docker_context: "."
+      dockerfile: "gcp-jobs/email-reminder/Dockerfile"
       codecov_flag: "business-email-reminder"

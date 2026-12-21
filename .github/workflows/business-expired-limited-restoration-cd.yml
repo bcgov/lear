@@ -37,6 +37,7 @@ jobs:
       target: ${{ inputs.target }}
       app_name: "business-expired-limited-restoration"
       working_directory: "./gcp-jobs/expired-limited-restoration"
+      build_context: "."
       redeploy: ${{ inputs.redeploy }}
     secrets:
       WORKLOAD_IDENTIFY_POOLS_PROVIDER: ${{ secrets.WORKLOAD_IDENTIFY_POOLS_PROVIDER }}

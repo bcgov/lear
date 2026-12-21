@@ -8,6 +8,8 @@ on:
       - hotfix*
     paths:
       - "gcp-jobs/future-effective-filings/**"
+      - "pyproject.toml"
+      - "uv.lock"
   workflow_dispatch:
 
 defaults:
@@ -21,4 +23,6 @@ jobs:
     with:
       app_name: "business-future-effective-filings"
       working_directory: "./gcp-jobs/future-effective-filings"
+      docker_context: "."
+      dockerfile: "gcp-jobs/future-effective-filings/Dockerfile"
       codecov_flag: "business-future-effective-filings"

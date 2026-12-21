@@ -8,6 +8,7 @@ on:
       - hotfix*
     paths:
       - "gcp-jobs/involuntary-dissolutions/**"
+      - "python/common/**"
   workflow_dispatch:
     inputs:
       target:
@@ -37,6 +38,7 @@ jobs:
       target: ${{ inputs.target }}
       app_name: "business-involuntary-dissolutions"
       working_directory: "./gcp-jobs/involuntary-dissolutions"
+      build_context: "."
       redeploy: ${{ inputs.redeploy }}
     secrets:
       WORKLOAD_IDENTIFY_POOLS_PROVIDER: ${{ secrets.WORKLOAD_IDENTIFY_POOLS_PROVIDER }}

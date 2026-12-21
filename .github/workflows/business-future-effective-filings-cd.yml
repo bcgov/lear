@@ -37,6 +37,7 @@ jobs:
       target: ${{ inputs.target }}
       app_name: "business-future-effective-filings"
       working_directory: "./gcp-jobs/future-effective-filings"
+      build_context: "."
       redeploy: ${{ inputs.redeploy }}
     secrets:
       WORKLOAD_IDENTIFY_POOLS_PROVIDER: ${{ secrets.WORKLOAD_IDENTIFY_POOLS_PROVIDER }}
