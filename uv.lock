@@ -209,7 +209,7 @@ wheels = [
 
 [[package]]
 name = "business-bn"
-version = "0.1.9"
+version = "0.1.10"
 source = { editable = "queue_services/business-bn" }
 dependencies = [
     { name = "attrs" },
@@ -294,7 +294,7 @@ test = [
 
 [[package]]
 name = "business-digital-credentials"
-version = "0.2.4"
+version = "0.2.5"
 source = { editable = "queue_services/business-digital-credentials" }
 dependencies = [
     { name = "business-model" },
@@ -363,7 +363,7 @@ test = [
 
 [[package]]
 name = "business-emailer"
-version = "0.1.29"
+version = "0.1.30"
 source = { editable = "queue_services/business-emailer" }
 dependencies = [
     { name = "alembic" },
@@ -668,7 +668,7 @@ test = [
 
 [[package]]
 name = "business-pay"
-version = "1.0.4"
+version = "1.0.6"
 source = { editable = "queue_services/business-pay" }
 dependencies = [
     { name = "cloud-sql-connector" },
