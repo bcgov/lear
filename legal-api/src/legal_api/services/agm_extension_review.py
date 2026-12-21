@@ -23,7 +23,8 @@ from requests import exceptions
 
 from business_account import AccountService
 from business_common.utils.legislation_datetime import LegislationDatetime
-from business_model.models import Business, Filing, Review, ReviewStatus, User
+from business_model.models import Business, Filing, Review, ReviewStatus, User, db
+from legal_api.exceptions import BusinessException
 from legal_api.services.event_publisher import publish_review_email
 from legal_api.services.filings.validations.agm_extension import (
     get_agm_extension_eligibility,
@@ -53,7 +54,6 @@ def hold_for_staff_review(filing: Filing) -> Review | None:
         business, agm_extension, LegislationDatetime.as_legislation_timezone(submission_date).date())
     warnings = get_eligibility_failures(filing.filing_json, eligibility)
 
-    filing.hold_for_review()
     review = Review()
     review.filing_id = filing.id
     review.identifier = business.identifier
@@ -66,7 +66,12 @@ def hold_for_staff_review(filing: Filing) -> Review | None:
         "warnings": warnings,
         "goodStanding": business.good_standing
     }
-    review.save()
+    db.session.add(review)
+    try:
+        filing.hold_for_review()  # commits the review with the status
+    except BusinessException:
+        db.session.expunge(review)
+        raise
 
     publish_review_email(filing, review, business.identifier)
     return review
