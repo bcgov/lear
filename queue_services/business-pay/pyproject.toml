@@ -1,6 +1,6 @@
 [project]
 name = "business-pay"
-version = "1.0.6"
+version = "1.0.7"
 description = "Business Registry Pay Service"
 authors = [{name = "thor",email = "thor@wolpert.ca"}]
 license = {text = "BSD-3-Clause"}
@@ -8,9 +8,8 @@ readme = "README.md"
 requires-python = ">=3.13,<3.14"
 
 dependencies = [
-  "structured-logging @ git+https://github.com/bcgov/sbc-connect-common.git@main#subdirectory=python/structured-logging",
-  "gcp-queue @ git+https://github.com/bcgov/sbc-connect-common.git@main#subdirectory=python/gcp-queue",
-  "business-registry-account @ git+https://github.com/bcgov/lear.git#subdirectory=python/common/business-registry-account",
+  "structured-logging",
+  "gcp-queue",
   "flask[async] (>=3.1.2,<4.0.0)",
   "flask-sqlalchemy (>=3.1.1,<4.0.0)",
   "python-dotenv (>=1.1.0,<2.0.0)",
@@ -19,22 +18,28 @@ dependencies = [
   "flask-babel (>=4.0.0,<5.0.0)",
   "dpath (>=2.2.0,<3.0.0)",
   "pg8000 (>=1.31.2,<2.0.0)",
-  "requests (>=2.32.0,<3.0.0)",
-  "cloud-sql-connector @ git+https://github.com/bcgov/sbc-connect-common.git@main#subdirectory=python/cloud-sql-connector",
-  "gunicorn (>=23.0.0,<24.0.0)"
+  "cloud-sql-connector",
+  "gunicorn (>=23.0.0,<24.0.0)",
+  "business-registry-account",
+  "requests (>=2.32.0,<3.0.0)"
 ]
 
 [tool.poetry]
 packages = [{include = "business_pay", from = "src"}]
 
-[tool.poetry.group.dev.dependencies]
-pytest = "^8.2.0"
-pytest-asyncio = "^0.23.6"
-pytest-mock = "^3.14.0"
-black = "^24.4.2"
-zimports = "^0.6.1"
-lovely-pytest-docker = "^0.3.1"
-pytest-cov = "^6.1.1"
+[dependency-groups]
+dev = [
+    "pytest (>=8.2.0,<9.0.0)",
+    "pytest-asyncio (>=0.23.6,<0.24.0)",
+    "pytest-mock (>=3.14.0,<4.0.0)",
+    "black (>=24.4.2)",
+    "zimports (>=0.6.1,<0.7.0)",
+    "lovely-pytest-docker (>=0.3.1,<0.4.0)",
+    "pytest-cov (>=6.1.1,<8.0.0)",
+]
+
+[tool.uv]
+package = true
 
 [tool.pytest.ini_options]
 minversion = "2.0"
@@ -82,5 +87,5 @@ exclude_lines = [
 ]
 
 [build-system]
-requires = ["poetry-core"]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
 build-backend = "poetry.core.masonry.api"

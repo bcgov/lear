@@ -13,7 +13,11 @@ members = [
     "python/common/business-registry-model",
     "python/common/sql-versioning-alt",
     "legal-api",
+    "queue_services/business-bn",
+    "queue_services/business-digital-credentials",
+    "queue_services/business-emailer",
     "queue_services/business-filer",
+    "queue_services/business-pay",
 ]
 
 # Inherited by every member, so each shared dependency is pinned once.
