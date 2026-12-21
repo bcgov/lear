@@ -86,6 +86,8 @@ def _get_additional_recipients(filing: Filing, token: str) -> str | None:
     if filing.filing_type == "amalgamationApplication":
         # the Additional Email entered in Document Delivery gets every output
         return filing.filing_json["filing"]["header"].get("documentOptionalEmail")
+    if filing.filing_type == "correction":
+        return filing.filing_json["filing"]["header"].get("documentOptionalEmail")
     return None
 
 
