@@ -1,6 +1,6 @@
 [project]
 name = "business-emailer"
-version = "0.1.29"
+version = "0.1.30"
 description = "This module is the service worker for sending emails about entity related events."
 authors = [{name = "Hrvoje Fekete", email = "hrvoje.fekete@mindpoweredtech.com"}]
 license = {text = "BSD-3-Clause"}

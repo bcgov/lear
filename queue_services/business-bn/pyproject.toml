@@ -1,6 +1,6 @@
 [project]
 name = "business-bn"
-version = "0.1.9"
+version = "0.1.10"
 description = ""
 authors = [{name = "Patrick Wang", email = "peinan.wang@gov.bc.ca"}]
 readme = "README.md"
