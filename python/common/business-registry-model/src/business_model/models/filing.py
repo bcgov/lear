@@ -1535,6 +1535,16 @@ class Filing(db.Model):  # pylint: disable=too-many-instance-attributes,too-many
         self.resubmission_date = submission_date
         self.save()
 
+    def hold_for_review(self):
+        """Hold a paid filing for a staff decision instead of completing it."""
+        if self._status != Filing.Status.PENDING.value:
+            raise BusinessException(
+                error='Cannot hold this filing for review.',
+                status_code=HTTPStatus.FORBIDDEN
+            )
+        self._status = Filing.Status.AWAITING_REVIEW.value
+        self.save()
+
     def legal_filings(self) -> list:
         """Return a list of the filings extracted from this filing submission.
 

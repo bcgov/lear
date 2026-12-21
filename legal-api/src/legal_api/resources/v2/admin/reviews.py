@@ -127,7 +127,7 @@ def save_review(review_id: int):
     AWAITING_REVIEW/RESUBMITTED -> CHANGE_REQUESTED/APPROVED/REJECTED
     CHANGE_REQUESTED/APPROVED/REJECTED -> No changes allowed
 
-    AGM Extension
+    AGM Extension (once its payment is in)
     AWAITING_REVIEW -> APPROVED/REJECTED
     REJECTED -> APPROVED
     APPROVED -> No changes allowed
@@ -174,8 +174,7 @@ def save_review(review_id: int):
     filing.set_review_decision(status_mapping[status])
 
     if is_agm_extension and filing.status == Filing.Status.PAID.value:
-        # the invoice was paid while the request was held, so the approved request goes to the filer from here;
-        # one whose payment is not in yet is PENDING and is sent on when that payment is
+        # the request was paid before staff saw it, so the approved request goes to the filer from here
         publish_to_queue(
             data={"filingMessage": {"filingIdentifier": filing.id}},
             subject=current_app.config.get("BUSINESS_FILER_TOPIC"),

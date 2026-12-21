@@ -129,6 +129,15 @@ class Config:  # pylint: disable=too-few-public-methods
     BUSINESS_FILER_TOPIC = os.getenv("BUSINESS_FILER_TOPIC", "business-filer")
     BUSINESS_EMAILER_TOPIC = os.getenv("BUSINESS_EMAILER_TOPIC", "business-emailer")
 
+    # legal-api, called with the service account when a payment hands a filing to staff
+    LEGAL_API_URL = os.getenv("BUSINESS_API_URL", "") + os.getenv(
+        "BUSINESS_API_VERSION_2", ""
+    )
+    ACCOUNT_SVC_AUTH_URL = os.getenv("ACCOUNT_SVC_AUTH_URL", "")
+    ACCOUNT_SVC_CLIENT_ID = os.getenv("ACCOUNT_SVC_CLIENT_ID", "")
+    ACCOUNT_SVC_CLIENT_SECRET = os.getenv("ACCOUNT_SVC_CLIENT_SECRET", "")
+    ACCOUNT_SVC_TIMEOUT = int(os.getenv("ACCOUNT_SVC_TIMEOUT", "20"))
+
 
 class DevConfig(Config):  # pylint: disable=too-few-public-methods
     """Creates the Development Config object."""
@@ -158,6 +167,10 @@ class TestConfig(Config):  # pylint: disable=too-few-public-methods
     )
 
     SUB_SERVICE_ACCOUNT = "test"
+    LEGAL_API_URL = "https://legal-api-url/api/v2"
+    ACCOUNT_SVC_AUTH_URL = "https://auth-token-url"
+    ACCOUNT_SVC_CLIENT_ID = "client-id"
+    ACCOUNT_SVC_CLIENT_SECRET = "client-secret"
 
 
 class ProdConfig(Config):  # pylint: disable=too-few-public-methods

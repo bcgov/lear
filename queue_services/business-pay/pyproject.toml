@@ -1,6 +1,6 @@
 [project]
 name = "business-pay"
-version = "1.0.6"
+version = "1.0.7"
 description = "Business Registry Pay Service"
 authors = [{name = "thor",email = "thor@wolpert.ca"}]
 license = {text = "BSD-3-Clause"}
@@ -19,7 +19,9 @@ dependencies = [
   "dpath (>=2.2.0,<3.0.0)",
   "pg8000 (>=1.31.2,<2.0.0)",
   "cloud-sql-connector",
-  "gunicorn (>=23.0.0,<24.0.0)"
+  "gunicorn (>=23.0.0,<24.0.0)",
+  "business-registry-account",
+  "requests (>=2.32.0,<3.0.0)"
 ]
 
 [tool.poetry]

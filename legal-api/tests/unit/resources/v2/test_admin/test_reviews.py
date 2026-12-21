@@ -29,7 +29,12 @@ from business_model.models import Business, Filing, RegistrationBootstrap, Revie
 from legal_api.services.authz import BASIC_USER, STAFF_ROLE
 
 from tests.unit.models import factory_business, factory_filing
-from tests.unit.services.utils import create_header, helper_create_jwt, mock_new_feature
+from tests.unit.services.utils import (
+    create_header,
+    helper_create_jwt,
+    hold_agm_extension_after_payment,
+    mock_new_feature,
+)
 
 
 def create_reviews(no_of_reviews=1):
@@ -89,9 +94,8 @@ def create_agm_extension_review(identifier):
     return review
 
 
-def submit_agm_extension_request(client, jwt, mocker, requests_mock, monkeypatch, identifier,
-                                 founded_years_ago=1, is_paid=True):
-    """Return the business, filing and review of an AGM Extension request for the first AGM, held for staff.
+def submit_agm_extension_request(client, jwt, mocker, requests_mock, monkeypatch, identifier, founded_years_ago=1):
+    """Return the business, filing and review of a paid AGM Extension request for the first AGM, held for staff.
 
     A business founded a year ago can still ask for an extension; one founded two years ago is too late.
     """
@@ -107,8 +111,7 @@ def submit_agm_extension_request(client, jwt, mocker, requests_mock, monkeypatch
     filing_json['filing']['agmExtension'] = {'year': str(now.year), 'isFirstAgm': True, 'extReqForAgmYear': False}
 
     mock_new_feature(monkeypatch, 'agmExtensionStaffReview', True)
-    mocker.patch('legal_api.resources.v2.business.business_filings.business_filings.publish_to_queue',
-                 return_value=None)
+    mocker.patch('legal_api.services.event_publisher.publish_to_queue', return_value=None)
     requests_mock.post(current_app.config.get('PAYMENT_SVC_URL'),
                        json={'id': 21322, 'statusCode': 'COMPLETED', 'isPaymentActionRequired': False},
                        status_code=HTTPStatus.CREATED)
@@ -120,13 +123,11 @@ def submit_agm_extension_request(client, jwt, mocker, requests_mock, monkeypatch
                      headers=create_header(jwt, [STAFF_ROLE], identifier))
     assert rv.status_code == HTTPStatus.CREATED
     filing = Filing.find_by_id(rv.json['filing']['header']['filingId'])
-    assert filing.status == Filing.Status.AWAITING_REVIEW.value
+    assert filing.status == Filing.Status.PENDING.value
 
-    if is_paid:
-        # the pay queue records the payment of a held request and leaves its status for staff to decide
-        filing.payment_completion_date = datetime.now(UTC)
-        filing.save()
-        assert filing.status == Filing.Status.AWAITING_REVIEW.value
+    # business-pay has legal-api hold the paid request for staff
+    hold_agm_extension_after_payment(filing)
+    assert filing.status == Filing.Status.AWAITING_REVIEW.value
 
     return business, filing, Review.get_review(filing.id)
 
@@ -477,16 +478,10 @@ def test_save_no_review_validation(app, session, client, jwt):
     assert rv.json['message'] == 'Review not found.'
 
 
-@pytest.mark.parametrize('test_name, is_paid, expected_filing_status', [
-    ('PAID_WHILE_HELD', True, Filing.Status.PAID.value),
-    ('PAYMENT_NOT_IN_YET', False, Filing.Status.PENDING.value),
-])
-def test_approve_agm_extension(session, client, jwt, mocker, requests_mock, monkeypatch, mock_bearer_token,
-                               test_name, is_paid, expected_filing_status):
-    """Assert that an approved AGM Extension request goes to the filer once it is paid."""
+def test_approve_agm_extension(session, client, jwt, mocker, requests_mock, monkeypatch, mock_bearer_token):
+    """Assert that an approved AGM Extension request, paid before staff saw it, goes to the filer."""
     identifier = 'BC1234567'
-    _, filing, review = submit_agm_extension_request(client, jwt, mocker, requests_mock, monkeypatch, identifier,
-                                                     is_paid=is_paid)
+    _, filing, review = submit_agm_extension_request(client, jwt, mocker, requests_mock, monkeypatch, identifier)
     submitter_id = filing.submitter_id
     submitter_roles = filing.submitter_roles
     payment_completion_date = filing.payment_completion_date
@@ -503,7 +498,7 @@ def test_approve_agm_extension(session, client, jwt, mocker, requests_mock, monk
     assert [result.status for result in results] == [ReviewStatus.APPROVED]
 
     filing = Filing.find_by_id(filing.id)
-    assert filing.status == expected_filing_status
+    assert filing.status == Filing.Status.PAID.value
     # the request stays the submitter's and its payment date is the one the pay queue recorded
     assert results[0].reviewer_id != submitter_id
     assert filing.submitter_id == submitter_id
@@ -515,10 +510,9 @@ def test_approve_agm_extension(session, client, jwt, mocker, requests_mock, monk
         'expireDateApprovedExt': (first_agm_deadline() + datedelta.datedelta(months=6)).isoformat()
     }
 
-    expected_messages = [email_message(filing, identifier, ReviewStatus.APPROVED)]
-    if is_paid:
-        expected_messages.insert(0, filer_message(filing, identifier))
-    assert [call.kwargs for call in mock_publish.call_args_list] == expected_messages
+    assert [call.kwargs for call in mock_publish.call_args_list] == [
+        filer_message(filing, identifier), email_message(filing, identifier, ReviewStatus.APPROVED)
+    ]
 
 
 @pytest.mark.parametrize('test_name, submitted_utc_hour, expected_code', [

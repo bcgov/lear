@@ -34,6 +34,7 @@
 """Services used by Business-Pay."""
 from gcp_queue import GcpQueue
 
+from . import legal_api
 from .flags import Flags
 from .gcp_auth import verify_gcp_jwt
 

@@ -52,6 +52,7 @@ from business_pay.services import (
     create_gcp_filing_msg,
     flags,
     gcp_queue,
+    legal_api,
     verify_gcp_jwt,
 )
 
@@ -72,6 +73,9 @@ INVOICE_DELETED_STATUSES = ("DELETED", "EXPIRED")
 # filing types with staffApprovalRequired in business_model Filing.FILINGS
 STAFF_APPROVAL_FILING_TYPES = ("continuationIn",)
 
+# filing types staff decide on once they are paid: legal-api is asked to hold them before the payment is recorded
+STAFF_REVIEW_AFTER_PAYMENT_FILING_TYPES = ("agmExtension",)
+
 
 @bp.route("/", methods=("POST",))
 async def worker():
@@ -91,6 +95,9 @@ async def worker():
     - If the Filing is already marked paid, skip and knock off Q
     - If the Filing is in staff review (AWAITING_REVIEW, REJECTED or APPROVED),
       record the payment, keep the status, publish nothing and knock off Q
+    - If the Filing is an AGM Extension that staff decide on, legal-api is asked to hold
+      it first; if legal-api cannot be asked the message stays on the Q (500); if held,
+      record the payment, keep AWAITING_REVIEW, publish nothing and knock off Q
     - Once the filing is marked paid, no errors should escape to the Q
     - If there's no matching filing, put back on Q
     - DELETED (payment cancelled) or EXPIRED (not paid in time), both meaning the
@@ -144,20 +151,7 @@ async def worker():
     if not (
         filing := Filing.get_filing_by_payment_token(pay_token=str(payment_token.id))
     ):
-        if (
-            payment_token.filing_identifier is None
-            and payment_token.corp_type_code == "BC"
-        ):
-            logger.debug(
-                f"Take Off Queue - BOGUS Filing Not Found: {payment_token} for : {str(ce)}"
-            )
-            return {}, HTTPStatus.OK
-
-        logger.debug(
-            f"Put Back on Queue - Filing Not Found: {payment_token} for : {str(ce)}"
-        )
-        # The payment token might not be there yet, put back on Q
-        return {}, HTTPStatus.NOT_FOUND
+        return filing_not_found(payment_token, ce)
 
     if filing.payment_completion_date:
         # Already processed, so don't do anything but remove from Q
@@ -165,6 +159,10 @@ async def worker():
         return {}, HTTPStatus.OK
 
     logger.info(f"processing payment: {payment_token.id}")
+
+    if not hold_for_staff_review(filing):
+        # legal-api could not be asked, so the whole message is retried
+        return {}, HTTPStatus.INTERNAL_SERVER_ERROR
 
     # setting the payment_completion_date, marks the filing as paid
     # in the unlikely event that the CE time is null, use now()
@@ -204,6 +202,43 @@ class PaymentToken:
     status_code: Optional[str] = None
     filing_identifier: Optional[str] = None
     corp_type_code: Optional[str] = None
+
+
+def filing_not_found(payment_token: PaymentToken, ce: SimpleCloudEvent):
+    """Drop a payment that names no filing, put any other one back until its filing is there."""
+    if payment_token.filing_identifier is None and payment_token.corp_type_code == "BC":
+        logger.debug(
+            f"Take Off Queue - No Filing Id On Payment Token: {payment_token} for : {str(ce)}"
+        )
+        return {}, HTTPStatus.OK
+
+    logger.debug(
+        f"Put Back on Queue - Filing Not Found: {payment_token} for : {str(ce)}"
+    )
+    # The payment token might not be there yet, put back on Q
+    return {}, HTTPStatus.NOT_FOUND
+
+
+def hold_for_staff_review(filing: Filing) -> bool:
+    """Have legal-api hold a paid filing that staff decide on, before its payment is recorded.
+
+    A recorded payment is never processed again, so legal-api is asked first and a failed call
+    returns False to leave the message on the queue. A held filing is kept at AWAITING_REVIEW
+    by the review guard that follows; any other filing is untouched.
+    """
+    if (
+        filing.filing_type not in STAFF_REVIEW_AFTER_PAYMENT_FILING_TYPES
+        or filing.status in REVIEW_STATUSES
+    ):
+        return True
+    try:
+        held = legal_api.hold_for_staff_review(filing.id)
+    except legal_api.LegalApiError as err:
+        logger.error(f"Put Back on Queue - {err}")
+        return False
+    if held:
+        filing.status = Filing.Status.AWAITING_REVIEW
+    return True
 
 
 def process_invoice_deleted(payment_token: PaymentToken):

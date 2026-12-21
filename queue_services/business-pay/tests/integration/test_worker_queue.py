@@ -45,6 +45,7 @@ from simple_cloudevent import SimpleCloudEvent, to_queue_message
 from sqlalchemy import text
 
 from business_pay.database import Filing
+from business_pay.services import legal_api
 
 
 def create_filing(session, filing_id, filing_type, payment_token, status="PENDING"):
@@ -194,13 +195,40 @@ def get_filing_payment_state(session, filing_id):
 
 # rows saved by the worker stay in the test database for the whole run,
 # so every case has its own filing id
+# held: legal-api's answer when asked to hold the paid filing for staff, None when it is not asked
 @pytest.mark.parametrize(
-    "test_name, filing_id, filing_type, status, expected_status, published",
+    "test_name, filing_id, filing_type, status, held, expected_status, published",
     [
-        ("pending", 13, "annualReport", "PENDING", "PAID", True),
-        ("in review", 14, "agmExtension", "AWAITING_REVIEW", "AWAITING_REVIEW", False),
-        ("rejected", 15, "agmExtension", "REJECTED", "REJECTED", False),
-        ("approved", 16, "agmExtension", "APPROVED", "APPROVED", False),
+        ("pending", 13, "annualReport", "PENDING", None, "PAID", True),
+        (
+            "in review",
+            14,
+            "agmExtension",
+            "AWAITING_REVIEW",
+            None,
+            "AWAITING_REVIEW",
+            False,
+        ),
+        ("rejected", 15, "agmExtension", "REJECTED", None, "REJECTED", False),
+        ("approved", 16, "agmExtension", "APPROVED", None, "APPROVED", False),
+        (
+            "agm paid, staff decide",
+            17,
+            "agmExtension",
+            "PENDING",
+            True,
+            "AWAITING_REVIEW",
+            False,
+        ),
+        (
+            "agm paid, no staff review",
+            18,
+            "agmExtension",
+            "PENDING",
+            False,
+            "PAID",
+            True,
+        ),
     ],
 )
 def test_worker_payment_by_filing_status(
@@ -211,10 +239,11 @@ def test_worker_payment_by_filing_status(
     filing_id,
     filing_type,
     status,
+    held,
     expected_status,
     published,
 ):
-    """Assert a filing in staff review keeps its status and is not published when its payment completes."""
+    """Assert a filing staff decide on is held or kept, not published, when its payment completes."""
     payment_token = random.SystemRandom().getrandbits(0x58)
     expected_publish_count = 1 if published else 0
 
@@ -226,6 +255,10 @@ def test_worker_payment_by_filing_status(
     mocker.patch("google.oauth2.id_token.verify_oauth2_token", return_value=claim)
     filer = mocker.patch("business_pay.resources.pay_filer.publish_to_filer")
     emailer = mocker.patch("business_pay.resources.pay_filer.publish_to_emailer")
+    hold = mocker.patch(
+        "business_pay.resources.pay_filer.legal_api.hold_for_staff_review",
+        return_value=held,
+    )
 
     create_filing(session, filing_id, filing_type, payment_token, status)
 
@@ -240,6 +273,7 @@ def test_worker_payment_by_filing_status(
     assert payment_completion_date
     assert filer.call_count == expected_publish_count
     assert emailer.call_count == expected_publish_count
+    assert hold.call_count == (0 if held is None else 1)
 
     # the same payment message again is a duplicate, nothing changes
     rv = send_payment_message(app, payment_token, filing_id)
@@ -252,6 +286,26 @@ def test_worker_payment_by_filing_status(
     )
     assert filer.call_count == expected_publish_count
     assert emailer.call_count == expected_publish_count
+    assert hold.call_count == (0 if held is None else 1)
+
+
+def test_worker_legal_api_not_reached_keeps_message(app, session, mocker):
+    """Assert the payment of an AGM Extension stays on the queue, unrecorded, when legal-api cannot be asked."""
+    filing_id = 19
+    payment_token = random.SystemRandom().getrandbits(0x58)
+    mock_gcp_jwt(app, mocker)
+    filer = mocker.patch("business_pay.resources.pay_filer.publish_to_filer")
+    mocker.patch(
+        "business_pay.resources.pay_filer.legal_api.hold_for_staff_review",
+        side_effect=legal_api.LegalApiError("legal-api answered 503"),
+    )
+    create_filing(session, filing_id, "agmExtension", payment_token, "PENDING")
+
+    rv = send_payment_message(app, payment_token, filing_id)
+
+    assert rv.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+    assert get_filing_payment_state(session, filing_id) == ("PENDING", "PENDING", None)
+    filer.assert_not_called()
 
 
 def send_deleted_message(app, payment_token, filing_id, pay_status="DELETED"):

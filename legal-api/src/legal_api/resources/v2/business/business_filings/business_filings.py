@@ -35,7 +35,6 @@ from requests import exceptions
 from werkzeug.local import LocalProxy
 
 import legal_api.reports
-from business_account import AccountService
 from business_common.utils import datetime
 from business_common.utils.legislation_datetime import LegislationDatetime
 from business_common.utils.relationship_director import cod_directors, is_change_free
@@ -79,14 +78,9 @@ from legal_api.services.authz import (
     is_draft_rebase_scoped_filing,
 )
 from legal_api.services.draft_rebase import DraftRebaseService
-from legal_api.services.event_publisher import publish_to_queue
+from legal_api.services.event_publisher import publish_review_email, publish_to_queue
 from legal_api.services.filings import validate
-from legal_api.services.filings.validations.agm_extension import (
-    get_agm_extension_eligibility,
-    get_eligibility_failures,
-    is_agm_extension_staff_review_enabled,
-    set_granted_extension,
-)
+from legal_api.services.filings.validations.agm_extension import set_granted_extension
 from legal_api.services.permissions import PermissionService
 from legal_api.services.request_context import add_account_linking_key_header
 from legal_api.services.utils import get_str
@@ -238,9 +232,6 @@ def saving_filings(body: FilingModel,  # noqa: PLR0911, PLR0912
             and filing.status in [Filing.Status.DRAFT.value, Filing.Status.CHANGE_REQUESTED.value]):
         ListFilingResource.submit_filing_for_review(business, filing)
         response = {"isPaymentActionRequired": False}
-    elif ListFilingResource.is_agm_extension_for_review(filing):
-        # held for a staff decision with its invoice, so the reply is built there
-        return ListFilingResource.submit_agm_extension_for_review(business, filing, payment_account_id)
     else:
         # complete filing
         response, response_code = ListFilingResource.complete_filing(business, filing, query.draft, payment_account_id)
@@ -1413,92 +1404,7 @@ class ListFilingResource:  # pylint: disable=too-many-public-methods
             current_app.logger.info(f"Skipping email notification in sandbox for filing {filing.id}")
             return
 
-        # emailer notification
-        publish_to_queue(
-            data={"email": {"filingId": filing.id, "type": filing.filing_type, "option": review.status.name}},
-            subject=current_app.config.get("BUSINESS_EMAILER_TOPIC"),
-            identifier=business.identifier if business else None,
-            event_type=None,
-            message_id=None,
-            is_wrapped=False
-        )
-
-    @staticmethod
-    def is_agm_extension_for_review(filing: Filing) -> bool:
-        """Return True when the AGM Extension request is to be held for a staff decision."""
-        return (filing.filing_type == CoreFiling.FilingTypes.AGMEXTENSION.value
-                and filing.status == Filing.Status.DRAFT.value
-                and filing.source != Filing.Source.COLIN.value
-                and is_agm_extension_staff_review_enabled())
-
-    @staticmethod
-    def submit_agm_extension_for_review(business: Business, filing: Filing, payment_account_id: str | None):
-        """Hold the AGM Extension request for a staff decision, then create its invoice.
-
-        The hold is written first, so the paid invoice cannot complete the filing before staff decide.
-        """
-        submission_date = datetime.utcnow()
-        eligibility = get_agm_extension_eligibility(
-            business, filing.filing_json["filing"]["agmExtension"], LegislationDatetime.datenow())
-        warnings = get_eligibility_failures(filing.filing_json, eligibility)
-
-        review = Review()
-        review.filing_id = filing.id
-        review.identifier = business.identifier
-        review.status = ReviewStatus.AWAITING_REVIEW
-        review.creation_date = submission_date
-        review.submission_date = submission_date
-        review.contact_email = ListFilingResource._get_business_contact_email(business.identifier)
-        review.meta = {
-            "eligibility": {**eligibility, "reasons": [reason.value for reason in eligibility["reasons"]]},
-            "warnings": warnings,
-            "goodStanding": business.good_standing
-        }
-        review.save()
-        filing.submit_filing_to_awaiting_review(submission_date)
-
-        filing_types = ListFilingResource.get_filing_types(business, filing.filing_json)
-        pay_msg, pay_code = ListFilingResource.create_invoice(business, filing, filing_types, jwt, payment_account_id)
-        if pay_code != HTTPStatus.CREATED:
-            # no invoice, so the request goes back to a draft that can be submitted again
-            db.session.delete(review)
-            filing.resubmission_date = None
-            filing.reset_filing_to_draft()
-            reply = filing.json
-            reply["errors"] = [pay_msg, ]
-            return jsonify(reply), pay_code
-
-        # emailer notification
-        publish_to_queue(
-            data={"email": {"filingId": filing.id, "type": filing.filing_type, "option": review.status.name}},
-            subject=current_app.config.get("BUSINESS_EMAILER_TOPIC"),
-            identifier=business.identifier,
-            event_type=None,
-            message_id=None,
-            is_wrapped=False
-        )
-
-        reply = filing.json
-        reply["filing"]["header"].update({**pay_msg, "reviewId": review.id})
-        if warnings:
-            reply["warnings"] = warnings
-        return jsonify(reply), (HTTPStatus.CREATED if (request.method == "POST") else HTTPStatus.ACCEPTED)
-
-    @staticmethod
-    def _get_business_contact_email(identifier: str) -> str | None:
-        """Return the email of the business contact in auth, where the emails for the business are sent."""
-        try:
-            contact_info = requests.get(
-                f'{current_app.config.get("AUTH_SVC_URL")}/entities/{identifier}',
-                headers={"Authorization": f"Bearer {AccountService.get_bearer_token()}"},
-                timeout=20.0
-            )
-            contacts = contact_info.json().get("contacts")
-        except exceptions.RequestException:
-            current_app.logger.exception(f"Unable to get the contact of {identifier} from auth")
-            return None
-
-        return contacts[0].get("email") if contacts else None
+        publish_review_email(filing, review, business.identifier if business else None)
 
     @staticmethod
     def _get_address_from_withdrawn_new_business_filing(business: Business, filing: Filing):
