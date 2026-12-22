@@ -179,7 +179,7 @@ def save_review(review_id: int):
             data={"filingMessage": {"filingIdentifier": filing.id}},
             subject=current_app.config.get("BUSINESS_FILER_TOPIC"),
             identifier=business.identifier,
-            event_type=None,
+            event_type="filingMessage",
             message_id=None,
             is_wrapped=False
         )
