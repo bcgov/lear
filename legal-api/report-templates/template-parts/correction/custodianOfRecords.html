@@ -69,7 +69,10 @@
             </td>
             <td class="col-25">
               <div class="section-sub-title">Email Address</div>
-              <div class="pt-2">{{ party.officer.email }}</div>
+              {% if party.emailChanged %}
+                <div>{{ labelCorrected() }}</div>
+              {% endif %}
+              <div class="pt-2">{% if party.officer.email %}**********{% endif %}</div>
             </td>
           </tr>
       {% endif %}

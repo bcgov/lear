@@ -1455,6 +1455,7 @@ class Report:  # pylint: disable=too-few-public-methods, too-many-lines
                         party["deliveryAddress"]["sameAsMailing"] = (
                             self._delivery_same_as_mailing(party.get("deliveryAddress"), party.get("mailingAddress"))
                         )
+                    self._set_party_email_changed(prev_party_json, party)
                 elif [role for role in party.get("roles", []) if role["roleType"].lower() in ["director"]]:
                     filing["newParties"].append(party)
 
@@ -1504,6 +1505,16 @@ class Report:  # pylint: disable=too-few-public-methods, too-many-lines
 
             ceased_share_classes = [s for s in prev_share_class_json if s["id"] not in share_class_to_edit]
             filing["ceasedShareClasses"] = ceased_share_classes
+
+    @staticmethod
+    def _set_party_email_changed(prev_party_json: dict, party: dict):
+        """Conditionally set value party email address changed flag for parties."""
+        if not prev_party_json or not party or not prev_party_json.get("officer") or not party.get("officer"):
+            return
+        if party["officer"].get("email") in (None, "") and prev_party_json["officer"].get("email") in (None, ""):
+            return
+        if party["officer"].get("email") != prev_party_json["officer"].get("email"):
+            party["emailChanged"] = True
 
     @staticmethod
     def _set_court_order_changed(prev_court_order: dict, court_order: dict):
