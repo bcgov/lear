@@ -18,6 +18,15 @@ members = [
     "queue_services/business-emailer",
     "queue_services/business-filer",
     "queue_services/business-pay",
+    "gcp-jobs/bn-retry",
+    "gcp-jobs/email-reminder",
+    "gcp-jobs/entity-bn",
+    "gcp-jobs/expired-limited-restoration",
+    "gcp-jobs/filings-notebook-report",
+    "gcp-jobs/future-effective-filings",
+    "gcp-jobs/involuntary-dissolutions",
+    "gcp-jobs/update-colin-filings",
+    "gcp-jobs/update-legal-filings",
 ]
 
 # Inherited by every member, so each shared dependency is pinned once.

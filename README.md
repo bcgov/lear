@@ -7,7 +7,7 @@ Legal Entities and Asset Registry
 
 ## Python workspace (uv)
 
-`legal-api`, the queue services `business-bn`, `business-digital-credentials`, `business-emailer`, `business-filer` and `business-pay`, and the shared libraries they use under `python/common/` are members of one [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/): the root `pyproject.toml` lists the members, `uv.lock` pins every dependency once, and the services use the shared libraries from source. The other services still use Poetry and their own `poetry.lock` until they are migrated.
+`legal-api`, the queue services under `queue_services/`, the jobs under `gcp-jobs/` except `furnishings`, and the shared libraries they use under `python/common/` are members of one [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/): the root `pyproject.toml` lists the members, `uv.lock` pins every dependency once, and the services use the shared libraries from source. `gcp-jobs/furnishings`, `colin-api` and the other Python projects in the repository still use Poetry and their own `poetry.lock`.
 
 - Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then from a member directory: `uv sync` and `uv run pytest`. All members share one virtual environment at `<repo root>/.venv`; `uv sync --all-packages` installs every member.
 - Lint from a member directory (each member has its own ruff config, so not from the repository root): `uv run ruff check` to report, `uv run ruff check --fix` to apply the safe fixes. `make lint` in `legal-api` and `queue_services/business-filer` runs the first.

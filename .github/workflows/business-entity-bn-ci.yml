@@ -8,6 +8,8 @@ on:
       - hotfix*
     paths:
       - "gcp-jobs/entity-bn/**"
+      - "pyproject.toml"
+      - "uv.lock"
   workflow_dispatch:
 
 defaults:
@@ -21,4 +23,6 @@ jobs:
     with:
       app_name: "business-entity-bn"
       working_directory: "./gcp-jobs/entity-bn"
+      docker_context: "."
+      dockerfile: "gcp-jobs/entity-bn/Dockerfile"
       codecov_flag: "business-entity-bn"

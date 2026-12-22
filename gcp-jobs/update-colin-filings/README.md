@@ -4,30 +4,27 @@
 Clone the repo and submit a PR from a new branch.
 
 ### Install the dependencies
+This job is a member of the repository's uv workspace (see the repository README).
 ```bash
-poetry install
+uv sync
 ```
 
 ### Configure the .env
 (see .env.sample)
 
-```bash
-eval $(poetry env activate)
-```
-
 ### Run the job
 ```bash
-python run_job.py
+uv run python run_job.py
 ```
 
 ### Run Linting
 ```bash
-ruff check --fix
+uv run ruff check --fix
 ```
 
 ### Run unit tests
 ```bash
-pytest
+uv run pytest
 ```
 
 ## Configuration notes

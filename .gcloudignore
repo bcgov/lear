@@ -8,6 +8,7 @@
 
 # not workspace members
 /colin-api
+/gcp-jobs/furnishings
 /data-tool
 /docs
 /jobs

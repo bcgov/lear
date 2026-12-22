@@ -8,6 +8,7 @@ on:
       - hotfix*
     paths:
       - "gcp-jobs/email-reminder/**"
+      - "python/common/**"
   workflow_dispatch:
     inputs:
       target:
@@ -37,6 +38,7 @@ jobs:
       target: ${{ inputs.target }}
       app_name: "business-email-reminder"
       working_directory: "./gcp-jobs/email-reminder"
+      build_context: "."
       redeploy: ${{ inputs.redeploy }}
     secrets:
       WORKLOAD_IDENTIFY_POOLS_PROVIDER: ${{ secrets.WORKLOAD_IDENTIFY_POOLS_PROVIDER }}

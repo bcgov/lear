@@ -8,6 +8,9 @@ on:
       - hotfix*
     paths:
       - "gcp-jobs/filings-notebook-report/**"
+      - "python/common/**"
+      - "pyproject.toml"
+      - "uv.lock"
   workflow_dispatch:
 
 defaults:
@@ -21,4 +24,6 @@ jobs:
     with:
       app_name: "business-filings-notebook-report"
       working_directory: "./gcp-jobs/filings-notebook-report"
+      docker_context: "."
+      dockerfile: "gcp-jobs/filings-notebook-report/Dockerfile"
       codecov_flag: "business-filings-notebook-report"

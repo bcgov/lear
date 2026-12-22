@@ -8,6 +8,7 @@ on:
       - hotfix*
     paths:
       - "gcp-jobs/update-colin-filings/**"
+      - "python/common/**"
   workflow_dispatch:
     inputs:
       target:
@@ -37,6 +38,7 @@ jobs:
       target: ${{ inputs.target }}
       app_name: "business-update-colin-filings"
       working_directory: "./gcp-jobs/update-colin-filings"
+      build_context: "."
       redeploy: ${{ inputs.redeploy }}
     secrets:
       WORKLOAD_IDENTIFY_POOLS_PROVIDER: ${{ secrets.WORKLOAD_IDENTIFY_POOLS_PROVIDER }}

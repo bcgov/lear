@@ -8,6 +8,9 @@ on:
       - hotfix*
     paths:
       - "gcp-jobs/involuntary-dissolutions/**"
+      - "python/common/**"
+      - "pyproject.toml"
+      - "uv.lock"
   workflow_dispatch:
 
 defaults:
@@ -21,4 +24,6 @@ jobs:
     with:
       app_name: "business-involuntary-dissolutions"
       working_directory: "./gcp-jobs/involuntary-dissolutions"
+      docker_context: "."
+      dockerfile: "gcp-jobs/involuntary-dissolutions/Dockerfile"
       codecov_flag: "business-involuntary-dissolutions"

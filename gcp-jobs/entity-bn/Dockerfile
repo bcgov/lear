@@ -1,3 +1,19 @@
+# Multi-stage Dockerfile for a Cloud Run job
+# Build from the repository root (uv workspace): docker build -f gcp-jobs/entity-bn/Dockerfile .
+#   - manifests: the workspace pyproject.toml files + uv.lock, so the dependency layer only rebuilds when they change
+#   - builder: installs the locked main deps into /code/.venv
+#   - runner (DEFAULT, last stage): slim image for the job
+
+FROM python:3.13-slim-bookworm AS manifests
+
+WORKDIR /src
+
+COPY . .
+
+RUN mkdir /manifests \
+    && find . -name pyproject.toml -exec cp --parents {} /manifests \; \
+    && cp uv.lock /manifests/
+
 FROM python:3.13-slim-bookworm AS builder_base
 
 USER root
@@ -14,41 +30,41 @@ ENV PYTHONFAULTHANDLER=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONHASHSEED=random \
     PYTHONDONTWRITEBYTECODE=1 \
-    PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    PIP_DEFAULT_TIMEOUT=100 \
-    PIP_ROOT_USER_ACTION=ignore \
-    POETRY_VERSION=2.1.1 \
-    POETRY_NO_INTERACTION=1 \
-    POETRY_VIRTUALENVS_IN_PROJECT=true \
-    POETRY_CACHE_DIR='/var/cache/pypoetry' \
-    POETRY_HOME='/usr/local'
+    # uv (install into /code/.venv so it can be copied into the runner stage):
+    UV_PROJECT_ENVIRONMENT=/code/.venv \
+    UV_CACHE_DIR='/var/cache/uv' \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never
 
 SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
 
-# git is needed for the git-sourced deps
+COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /usr/local/bin/uv
+
+# git is needed for the git dependencies
 RUN apt-get update && apt-get upgrade -y \
     && apt-get install --no-install-recommends -y \
        build-essential \
-       curl \
+       ca-certificates \
        git \
        libpq-dev \
     && apt-get clean -y && rm -rf /var/lib/apt/lists/*
 
-RUN curl -sSL https://install.python-poetry.org | python3 - --version ${POETRY_VERSION} # NOSONAR
+WORKDIR /workspace
 
-WORKDIR /code
+# Third-party deps only, keyed on the manifests, to cache them in docker layer
+COPY --from=manifests /manifests/ ./
 
-COPY ./poetry.lock ./pyproject.toml /code/
+RUN --mount=type=cache,target="$UV_CACHE_DIR" \
+    uv sync --frozen --no-dev --no-install-workspace --package entity-bn # NOSONAR
 
-# some deps are git or sdist only, so they have to build from source.
-# everything is pinned in poetry.lock
-RUN --mount=type=cache,target="$POETRY_CACHE_DIR" \
-    poetry install --only main --no-root --no-interaction --no-ansi # NOSONAR
+COPY ./python/common ./python/common
+COPY ./gcp-jobs/entity-bn ./gcp-jobs/entity-bn
 
-# install the app itself too, it reads its own version from the package metadata
-COPY . /code
-RUN poetry install --only main --no-interaction --no-ansi # NOSONAR
+# Workspace libs the job depends on (none today); the job itself is not a package
+RUN --mount=type=cache,target="$UV_CACHE_DIR" \
+    uv sync --frozen --no-dev --no-editable --package entity-bn # NOSONAR
+
+RUN cp -a ./gcp-jobs/entity-bn/. /code/
 
 # --- Final Runner Stage ---
 FROM python:3.13-slim-bookworm AS runner
@@ -56,6 +72,7 @@ FROM python:3.13-slim-bookworm AS runner
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PORT=8080 \
+    PYTHONPATH="/code/src" \
     PATH="/code/.venv/bin:$PATH" \
     UID=1000 \
     GID=1000

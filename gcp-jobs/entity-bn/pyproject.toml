@@ -14,20 +14,26 @@ dependencies = [
     "papermill (>=2.6.0,<3.0.0)",
     "Flask (>=3.1.0,<4.0.0)",
     "pytz (>=2026.5,<2027.0.0)",
-    # Git-based dependencies
-    "structured-logging @ git+https://github.com/bcgov/sbc-connect-common.git@main#subdirectory=python/structured-logging",
-    "cloud-sql-connector @ git+https://github.com/bcgov/sbc-connect-common.git@main#subdirectory=python/cloud-sql-connector",
+    # Workspace and git dependencies (sources in the root pyproject.toml)
+    "structured-logging",
+    "cloud-sql-connector",
 ]
 
 [tool.poetry]
 package-mode = false
 
-[tool.poetry.group.dev.dependencies]
-ruff = "^0.11.2"
+[dependency-groups]
+test = [
+    "pytest (>=8.3.5,<9.0.0)",
+    "pytest-cov (>=6.1.1,<8.0.0)",
+]
+dev = [
+    {include-group = "test"},
+    "ruff (>=0.11.2,<0.12.0)",
+]
 
-[tool.poetry.group.test.dependencies]
-pytest = "^8.3.5"
-pytest-cov = "^6.1.1"
+[tool.uv]
+package = false
 
 [tool.ruff]
 # Exclude a variety of commonly ignored directories.

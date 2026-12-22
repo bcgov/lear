@@ -37,6 +37,7 @@ jobs:
       target: ${{ inputs.target }}
       app_name: "business-entity-bn"
       working_directory: "./gcp-jobs/entity-bn"
+      build_context: "."
       redeploy: ${{ inputs.redeploy }}
     secrets:
       WORKLOAD_IDENTIFY_POOLS_PROVIDER: ${{ secrets.WORKLOAD_IDENTIFY_POOLS_PROVIDER }}
