@@ -24,7 +24,7 @@ import pytest
 from flask import current_app
 
 from business_model.models import Filing
-from legal_api.reports.document_service import DocumentService
+from legal_api.reports.document_service import DocumentService, DrsLookupError
 from legal_api.reports.report import ReportMeta
 from tests.unit.models import factory_business, factory_completed_filing
 from registry_schemas.example_data import FILING_TEMPLATE
@@ -624,14 +624,30 @@ def _events_url(business_identifier: str, filing_id: int) -> str:
     (HTTPStatus.OK, [_drs_record("DSR0000111827", "CERT", 999)], None),
     (HTTPStatus.OK, [], None),
     (HTTPStatus.NOT_FOUND, {"message": "Not Found"}, None),
-    (HTTPStatus.INTERNAL_SERVER_ERROR, {"message": "boom"}, None),
 ])
 def test_get_drs_id(app, mock_bearer_token, requests_mock, status, body, expected):  # noqa: PLR0913
-    """Assert the DRS id lookup returns the matching id, and None (never the error response) otherwise."""
+    """Assert the DRS id lookup returns the matching id, and None when the DRS holds no such record."""
     with app.app_context():
         requests_mock.get(_events_url("BC3000929", 1562866), status_code=status, json=body)
 
         assert DocumentService().get_drs_id("BC3000929", 1562866, "CERT") == expected
+
+
+@pytest.mark.parametrize("status", [
+    HTTPStatus.INTERNAL_SERVER_ERROR,
+    HTTPStatus.BAD_GATEWAY,
+    HTTPStatus.UNAUTHORIZED,
+])
+def test_get_drs_id_lookup_failed(app, mock_bearer_token, requests_mock, status):
+    """Assert a failed DRS lookup raises rather than reading as "not stored" (never the error response either)."""
+    with app.app_context():
+        requests_mock.get(_events_url("BC3000929", 1562866), status_code=status, json={"message": "boom"})
+
+        with pytest.raises(DrsLookupError) as excinfo:
+            DocumentService().get_drs_id("BC3000929", 1562866, "CERT")
+        assert excinfo.value.status_code == status
+
+        assert DocumentService().get_filing_report_by_filing_id("BC3000929", 1562866, "CERT") == (None, status)
 
 
 def _report_filing(filing_id: int = 1562866) -> Filing:
@@ -686,3 +702,52 @@ def test_create_filing_report(app, mock_bearer_token, requests_mock,  # noqa: PL
         if expected_posts:
             assert post.last_request.qs["consumerfilingdate"] == ["2026-12-10"]
             assert post.last_request.body == b"rendered-pdf"
+
+
+@pytest.mark.parametrize("report_type,report_key", [
+    ("CERT", "certificateOfAmalgamation"),
+    ("NOA", "noticeOfArticles"),
+])
+def test_create_filing_report_lookup_failed(app, mock_bearer_token, requests_mock, report_type, report_key):
+    """Assert a report is served but not stored when the DRS lookup fails: it may already be stored."""
+    with app.app_context():
+        filing = _report_filing()
+        rendered = MagicMock(content=b"rendered-pdf", status_code=HTTPStatus.OK)
+        post, certified = _mock_drs_report_calls(requests_mock, filing, report_type, existing=False)
+        requests_mock.get(_events_url("BC3000929", filing.id), status_code=HTTPStatus.INTERNAL_SERVER_ERROR, json={})
+
+        response = DocumentService().create_filing_report("BC3000929", filing, ReportMeta.reports[report_key], rendered)
+
+        assert response is rendered
+        assert post.call_count == 0
+        assert certified.call_count == 0
+
+
+@pytest.mark.parametrize("lookup_status,expected_posts,expected_puts,expected_content", [
+    (HTTPStatus.OK, 0, 1, b"certified-pdf"),
+    (HTTPStatus.NOT_FOUND, 1, 0, b"certified-pdf"),
+    (HTTPStatus.INTERNAL_SERVER_ERROR, 0, 0, b"rendered-pdf"),
+])
+def test_replace_filing_report(app, mock_bearer_token, requests_mock,  # noqa: PLR0913
+                               lookup_status, expected_posts, expected_puts, expected_content):
+    """Assert a regenerated report replaces the stored one, is created when none is stored, and is only served
+    when the DRS lookup fails (creating it then could add a duplicate)."""
+    with app.app_context():
+        filing = _report_filing()
+        rendered = MagicMock(content=b"rendered-pdf", status_code=HTTPStatus.OK)
+        post, _ = _mock_drs_report_calls(requests_mock, filing, "NOA", existing=lookup_status == HTTPStatus.OK)
+        if lookup_status != HTTPStatus.OK:
+            requests_mock.get(_events_url("BC3000929", filing.id), status_code=lookup_status, json={})
+        base_url = current_app.config.get("DOCUMENT_SVC_URL").replace("/documents", "")
+        product = current_app.config.get("DOCUMENT_PRODUCT_CODE")
+        put = requests_mock.put(f"{base_url}/application-reports/{product}/DSR0000111827",
+                                json={"identifier": "DSR0000111827"})
+
+        response = DocumentService().replace_filing_report(
+            "BC3000929", filing, ReportMeta.reports["noticeOfArticles"], rendered)
+
+        assert post.call_count == expected_posts
+        assert put.call_count == expected_puts
+        assert response.content == expected_content
+        if expected_puts:
+            assert put.last_request.body == b"rendered-pdf"

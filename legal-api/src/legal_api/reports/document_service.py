@@ -81,6 +81,17 @@ DS_ID_PREFIX = "DS"
 DS_KEY_TOKENS = 2
 
 
+class DrsLookupError(Exception):
+    """A DRS record lookup failed for a reason other than a missing record.
+
+    Whether the document is already stored is unknown, so callers must not create one (#35967).
+    """
+
+    def __init__(self, status_code: int):
+        super().__init__(f"DRS lookup failed status={status_code}")
+        self.status_code = status_code
+
+
 class ReportTypes(BaseEnum):
     """Render an Enum of the document service report types."""
 
@@ -353,7 +364,8 @@ class DocumentService:
         business_identifier: The business identifier.
         filing_identifier: The filing identifier.
         report_type: The report type.
-        return: The DRS identifier if matching record data found.
+        return: The DRS identifier if matching record data found, None if the DRS holds no such record.
+        raises DrsLookupError: the lookup failed, so it is unknown whether the record exists.
         """
         drs_id = None
         headers = self._get_request_headers(BUSINESS_API_ACCOUNT_ID)
@@ -365,12 +377,12 @@ class DocumentService:
             filing_id=filing_identifier
         )
         response = requests.get(url=get_url, headers=headers)
+        if response.status_code == HTTPStatus.NOT_FOUND:
+            return None  # The normal "not stored yet" case.
         if response.status_code != HTTPStatus.OK:
-            # A missing record is the normal "not stored yet" case; anything else is a DRS error. Either way
-            # there is no id to return: a truthy tuple here used to be requested as a DRS id by the callers.
-            if response.status_code != HTTPStatus.NOT_FOUND:
-                current_app.logger.error(f"DRS call {get_url} failed status={response.status_code}: {response.content}")
-            return None
+            # A truthy (content, status) tuple used to be returned here and requested as a DRS id by the callers.
+            current_app.logger.error(f"DRS call {get_url} failed status={response.status_code}: {response.content}")
+            raise DrsLookupError(response.status_code)
         response_json = json.loads(response.content)
         for doc in response_json:
             if doc.get("reportType") == report_type and doc.get("eventIdentifier") == filing_identifier:
@@ -389,7 +401,10 @@ class DocumentService:
         """
         if not business_identifier or not filing_identifier or not report_type:
             return None, HTTPStatus.NOT_FOUND
-        drs_id = self.get_drs_id(business_identifier, filing_identifier, report_type)
+        try:
+            drs_id = self.get_drs_id(business_identifier, filing_identifier, report_type)
+        except DrsLookupError as err:
+            return None, err.status_code
         if drs_id:
             response = self.get_filing_report(drs_id, report_type)
             return response.content, response.status_code
@@ -451,7 +466,11 @@ class DocumentService:
         # for the same report (e.g. the emailer attachments and a dashboard download) may have stored it in
         # the meantime. A report type is a single slot per filing, so serve that record instead of adding
         # a second one (#35967).
-        if existing_drs_id := self.get_drs_id(business_identifier, filing.id, report_type):
+        try:
+            existing_drs_id = self.get_drs_id(business_identifier, filing.id, report_type)
+        except DrsLookupError:
+            return self._skip_store(filing.id, report_type, report_response)
+        if existing_drs_id:
             current_app.logger.info(
                 f"DRS {report_type} report for filing {filing.id} already stored as {existing_drs_id}, skipping create"
             )
@@ -461,6 +480,14 @@ class DocumentService:
             current_app.logger.error(f"DRS call {post_url} failed status={response.status_code}: {response.content}")
             return report_response
         return self._get_certified_copy(self._drs_identifier(response), report_type, report_response)
+
+    @staticmethod
+    def _skip_store(filing_id: int, report_type: str, report_response):
+        """Serve the rendered report without storing it: the DRS lookup failed, so storing it could add a duplicate."""
+        current_app.logger.warning(
+            f"DRS lookup for {report_type} report of filing {filing_id} failed, serving the report without storing it"
+        )
+        return report_response
 
     @staticmethod
     def _drs_identifier(response) -> str | None:
@@ -498,7 +525,10 @@ class DocumentService:
             return report_response
 
         report_type: str = report_meta.get("reportType")
-        drs_id = self.get_drs_id(business_identifier, filing.id, report_type)
+        try:
+            drs_id = self.get_drs_id(business_identifier, filing.id, report_type)
+        except DrsLookupError:
+            return self._skip_store(filing.id, report_type, report_response)
         if not drs_id:
             return self.create_filing_report(business_identifier, filing, report_meta, report_response)
 
