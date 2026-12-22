@@ -2040,6 +2040,8 @@ def test_delivery_same_as_mailing(mailing, delivery, expected):
     ({'officer': {'email': 'test@gmail.com'}}, {'officer': {'email': 'test@gmail.com'}}, False),
     ({'officer': {'email': 'test1@gmail.com'}}, {'officer': {'email': 'test@gmail.com'}}, True),
     ({'officer': {'email': 'test@gmail.com'}}, {'officer': {'email': 'test1@gmail.com'}}, True),
+    ({'officer': {'email': ''}}, {'officer': {"name": "xxx"}}, False),
+    ({'officer': {"name": "xxx"}}, {'officer': {'email': ''}}, False),
 ])
 def test_party_email_changed(prev_party_json, party, expected):
     """Assert setting party email modified works as expected."""
