@@ -602,8 +602,8 @@ def test_update_docs_duplicate_static_documents_not_skipped(session):
 
 
 @pytest.mark.parametrize("url,expected", [
-    ("http://test/documents/receipt", "http://test/documents/receipt?reportType=CERT&drsId=DSR1"),
-    ("http://test/documents/receipt?reportType=CERT&drsId=DSR0", "http://test/documents/receipt?reportType=CERT&drsId=DSR0"),
+    ("https://test/documents/receipt", "https://test/documents/receipt?reportType=CERT&drsId=DSR1"),
+    ("https://test/documents/receipt?reportType=CERT&drsId=DSR0", "https://test/documents/receipt?reportType=CERT&drsId=DSR0"),
     ("", ""),
     (None, None),
 ])
@@ -642,56 +642,47 @@ def _report_filing(filing_id: int = 1562866) -> Filing:
     return filing
 
 
-@pytest.mark.parametrize("report_type,report_key", [
-    ("CERT", "certificateOfAmalgamation"),
-    ("NOA", "noticeOfArticles"),
-])
-def test_create_filing_report_existing_record_not_duplicated(app, mock_bearer_token, requests_mock,
-                                                              report_type, report_key):
-    """Assert a report stored by a concurrent request after the first DRS lookup is reused, not created again."""
+def _mock_drs_report_calls(requests_mock, filing: Filing, report_type: str, existing: bool) -> tuple:
+    """Mock the DRS lookup (empty or holding one record), the certified copy download and the create call."""
+    base_url = current_app.config.get("DOCUMENT_SVC_URL").replace("/documents", "")
+    product = current_app.config.get("DOCUMENT_PRODUCT_CODE")
+    if existing:
+        requests_mock.get(_events_url("BC3000929", filing.id),
+                          json=[_drs_record("DSR0000111827", report_type, filing.id)])
+    else:
+        requests_mock.get(_events_url("BC3000929", filing.id), status_code=HTTPStatus.NOT_FOUND, json={})
+    certified = requests_mock.get(f"{base_url}/application-reports/{product}/DSR0000111827?certifiedCopy=true",
+                                  content=b"certified-pdf")
+    post = requests_mock.post(f"{base_url}/application-reports/{product}/BC3000929/{filing.id}/{report_type}",
+                              status_code=HTTPStatus.CREATED, json={"identifier": "DSR0000111827"})
+    return post, certified
+
+
+# testdata pattern is ({existing}, {report_type}, {report_key}, {expected_posts}, {expected_content})
+TEST_CREATE_REPORT_DATA = [
+    (True, "CERT", "certificateOfAmalgamation", 0, b"rendered-pdf"),
+    (True, "NOA", "noticeOfArticles", 0, b"certified-pdf"),
+    (False, "CERT", "certificateOfAmalgamation", 1, b"rendered-pdf"),
+    (False, "NOA", "noticeOfArticles", 1, b"certified-pdf"),
+]
+
+
+@pytest.mark.parametrize("existing,report_type,report_key,expected_posts,expected_content", TEST_CREATE_REPORT_DATA)
+def test_create_filing_report(app, mock_bearer_token, requests_mock,  # noqa: PLR0913
+                              existing, report_type, report_key, expected_posts, expected_content):
+    """Assert a report is stored once, and a record stored by a concurrent request after the first lookup is reused."""
     with app.app_context():
         filing = _report_filing()
         rendered = MagicMock(content=b"rendered-pdf", status_code=HTTPStatus.OK)
-        base_url = current_app.config.get("DOCUMENT_SVC_URL").replace("/documents", "")
-        product = current_app.config.get("DOCUMENT_PRODUCT_CODE")
-        requests_mock.get(_events_url("BC3000929", filing.id),
-                          json=[_drs_record("DSR0000111827", report_type, filing.id)])
-        certified = requests_mock.get(f"{base_url}/application-reports/{product}/DSR0000111827?certifiedCopy=true",
-                                      content=b"certified-pdf")
-        post = requests_mock.post(f"{base_url}/application-reports/{product}/BC3000929/{filing.id}/{report_type}",
-                                  status_code=HTTPStatus.CREATED, json={"identifier": "DSR0000111829"})
+        post, certified = _mock_drs_report_calls(requests_mock, filing, report_type, existing)
 
         response = DocumentService().create_filing_report("BC3000929", filing, ReportMeta.reports[report_key], rendered)
 
-        assert post.call_count == 0
+        assert post.call_count == expected_posts
+        assert response.content == expected_content
         if report_type == "CERT":
             assert response is rendered
             assert certified.call_count == 0
-        else:
-            assert response.content == b"certified-pdf"
-
-
-@pytest.mark.parametrize("report_type,report_key,expected_content", [
-    ("CERT", "certificateOfAmalgamation", b"rendered-pdf"),
-    ("NOA", "noticeOfArticles", b"certified-pdf"),
-])
-def test_create_filing_report_no_existing_record(app, mock_bearer_token, requests_mock,  # noqa: PLR0913
-                                                 report_type, report_key, expected_content):
-    """Assert the report is stored once when the DRS holds no record of that report type."""
-    with app.app_context():
-        filing = _report_filing()
-        rendered = MagicMock(content=b"rendered-pdf", status_code=HTTPStatus.OK)
-        base_url = current_app.config.get("DOCUMENT_SVC_URL").replace("/documents", "")
-        product = current_app.config.get("DOCUMENT_PRODUCT_CODE")
-        requests_mock.get(_events_url("BC3000929", filing.id), status_code=HTTPStatus.NOT_FOUND, json={})
-        requests_mock.get(f"{base_url}/application-reports/{product}/DSR0000111829?certifiedCopy=true",
-                          content=b"certified-pdf")
-        post = requests_mock.post(f"{base_url}/application-reports/{product}/BC3000929/{filing.id}/{report_type}",
-                                  status_code=HTTPStatus.CREATED, json={"identifier": "DSR0000111829"})
-
-        response = DocumentService().create_filing_report("BC3000929", filing, ReportMeta.reports[report_key], rendered)
-
-        assert post.call_count == 1
-        assert post.last_request.qs["consumerfilingdate"] == ["2026-12-10"]
-        assert post.last_request.body == b"rendered-pdf"
-        assert response.content == expected_content
+        if expected_posts:
+            assert post.last_request.qs["consumerfilingdate"] == ["2026-12-10"]
+            assert post.last_request.body == b"rendered-pdf"
