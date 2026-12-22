@@ -312,7 +312,7 @@ class DocumentService:
                 continue
             doc_list, is_receipt = self._apply_drs_record(doc, doc_list, applied_report_types)
             receipt_exists = receipt_exists or is_receipt
-        colin_filing: bool = filing.source == filing.Source.COLIN.value
+        colin_filing: bool = filing.source == Filing.Source.COLIN.value
         if colin_filing and not receipt_exists and doc_list.get("receipt"):
             del doc_list["receipt"]
         return doc_list
@@ -320,7 +320,7 @@ class DocumentService:
     @staticmethod
     def _drs_filing_id(filing: Filing) -> int:
         """Return the event identifier the DRS holds for a filing: the colin event id of a colin filing."""
-        if filing.source == filing.Source.COLIN.value:
+        if filing.source == Filing.Source.COLIN.value:
             meta_data = filing.meta_data
             if meta_data and meta_data.get("colinFilingInfo") and meta_data["colinFilingInfo"].get("eventId"):
                 return meta_data["colinFilingInfo"]["eventId"]
