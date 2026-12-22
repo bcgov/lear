@@ -303,22 +303,28 @@ class DocumentService:
             return []
         if not drs_docs or not filing or filing.paper_only:
             return doc_list
-        drs_filing_id: int = filing.id
         # If DRS reports/documents exist add the DRS download info to the document URLs.
-        if filing and filing.source == filing.Source.COLIN.value:
-            meta_data = filing.meta_data
-            if meta_data and meta_data.get("colinFilingInfo") and meta_data["colinFilingInfo"].get("eventId"):
-                drs_filing_id = meta_data["colinFilingInfo"].get("eventId")
-
+        drs_filing_id: int = self._drs_filing_id(filing)
         receipt_exists: bool = False  # Some colin filings have no receipt - remove if not found.
         applied_report_types: set = set()
         for doc in drs_docs:
-            if doc.get("eventIdentifier", 0) == drs_filing_id:
-                doc_list, is_receipt = self._apply_drs_record(doc, doc_list, applied_report_types)
-                receipt_exists = receipt_exists or is_receipt
-        if not receipt_exists and doc_list.get("receipt") and filing and filing.source == filing.Source.COLIN.value:
+            if doc.get("eventIdentifier", 0) != drs_filing_id:
+                continue
+            doc_list, is_receipt = self._apply_drs_record(doc, doc_list, applied_report_types)
+            receipt_exists = receipt_exists or is_receipt
+        colin_filing: bool = filing.source == filing.Source.COLIN.value
+        if colin_filing and not receipt_exists and doc_list.get("receipt"):
             del doc_list["receipt"]
         return doc_list
+
+    @staticmethod
+    def _drs_filing_id(filing: Filing) -> int:
+        """Return the event identifier the DRS holds for a filing: the colin event id of a colin filing."""
+        if filing.source == filing.Source.COLIN.value:
+            meta_data = filing.meta_data
+            if meta_data and meta_data.get("colinFilingInfo") and meta_data["colinFilingInfo"].get("eventId"):
+                return meta_data["colinFilingInfo"]["eventId"]
+        return filing.id
 
     def get_filing_report(self, drs_id: str, report_type: str):
         """
