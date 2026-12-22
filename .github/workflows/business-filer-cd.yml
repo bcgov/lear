@@ -8,7 +8,6 @@ on:
       - hotfix*
     paths:
       - "queue_services/business-filer/**"
-      - "python/common/**"
   workflow_dispatch:
     inputs:
       target:

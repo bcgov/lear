@@ -8,6 +8,7 @@ on:
       - hotfix*
     paths:
       - "queue_services/business-pay/**"
+      - "python/common/**"
       - "pyproject.toml"
       - "uv.lock"
   workflow_dispatch:

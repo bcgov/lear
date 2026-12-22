@@ -8,7 +8,6 @@ on:
       - hotfix*
     paths:
       - "gcp-jobs/update-legal-filings/**"
-      - "python/common/**"
   workflow_dispatch:
     inputs:
       target:

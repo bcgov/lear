@@ -8,7 +8,6 @@ on:
       - hotfix*
     paths:
       - "gcp-jobs/involuntary-dissolutions/**"
-      - "python/common/**"
   workflow_dispatch:
     inputs:
       target:

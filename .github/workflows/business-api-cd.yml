@@ -8,7 +8,6 @@ on:
      - hotfix*
    paths:
      - "legal-api/**"
-     - "python/common/**"
   workflow_dispatch:
     inputs:
       target:
