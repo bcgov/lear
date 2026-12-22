@@ -148,7 +148,7 @@ def reviewer_header(jwt):
 def filer_message(filing, identifier):
     return {'data': {'filingMessage': {'filingIdentifier': filing.id}},
             'subject': current_app.config.get('BUSINESS_FILER_TOPIC'),
-            'identifier': identifier, 'event_type': None, 'message_id': None, 'is_wrapped': False}
+            'identifier': identifier, 'event_type': 'filingMessage', 'message_id': None, 'is_wrapped': False}
 
 
 def email_message(filing, identifier, status):
