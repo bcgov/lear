@@ -1205,10 +1205,11 @@ def tests_filer_share_class_and_series_change(app, session, mocker, test_name, l
     assert filing.lear_only == False
 
     if 'add_share_class' in test_name:
-        assert len(business.share_classes.all()) == 4
-        assert business.share_classes.all()[1].name == 'Share Class 1'
-        assert business.share_classes.all()[2].name == 'Share Class 2'
-        assert business.share_classes.all()[3].name == 'New Share Class'
+        share_classes = sorted(business.share_classes.all(), key=lambda x: x.id)
+        assert len(share_classes) == 4
+        assert share_classes[1].name == 'Share Class 1'
+        assert share_classes[2].name == 'Share Class 2'
+        assert share_classes[3].name == 'New Share Class'
 
     if 'update_existing_share_class' in test_name:
         assert len(business.share_classes.all()) == 3

@@ -81,6 +81,17 @@ DS_ID_PREFIX = "DS"
 DS_KEY_TOKENS = 2
 
 
+class DrsLookupError(Exception):
+    """A DRS record lookup failed for a reason other than a missing record.
+
+    Whether the document is already stored is unknown, so callers must not create one (#35967).
+    """
+
+    def __init__(self, status_code: int):
+        super().__init__(f"DRS lookup failed status={status_code}")
+        self.status_code = status_code
+
+
 class ReportTypes(BaseEnum):
     """Render an Enum of the document service report types."""
 
@@ -281,29 +292,16 @@ class DocumentService:
             return document_list
         doc_list = document_list.get("documents")
         receipt_exists: bool = False  # Some colin filings have no receipt - remove if not found.
+        applied_report_types: set = set()
         for doc in drs_docs:
-            report_type: str = doc.get("reportType", "")
-            query_params: str = DRS_REPORT_PARAMS.format(report_type=report_type, drs_id=doc.get("identifier"))
-            if report_type == "RECEIPT" and doc_list.get("receipt"):
-                doc_list["receipt"] = doc_list["receipt"] + query_params
-                receipt_exists = True
-            elif report_type == "NOA" and doc_list.get("noticeOfArticles"):
-                doc_list["noticeOfArticles"] = doc_list["noticeOfArticles"] + query_params
-            elif report_type == "FILING":
-                doc_list = self._update_legal_filing(doc_list, query_params)
-            elif report_type.startswith("FILING"):
-                # Additional filings
-                doc_list = self._update_additional_filing(doc_list, query_params, report_type)
-            elif report_type == "CERT":
-                doc_list = self._update_certificate(doc_list, query_params)
-            elif doc.get("documentClass"):
-                doc_list = self._update_static_document(doc, doc_list)
+            doc_list, is_receipt = self._apply_drs_record(doc, doc_list, applied_report_types)
+            receipt_exists = receipt_exists or is_receipt
         colin_filing: bool = filing and filing.storage and filing.storage.source == filing.storage.Source.COLIN.value
         if colin_filing and not receipt_exists and doc_list.get("receipt"):
             del doc_list["receipt"]
         return document_list
 
-    def update_filing_documents(self, drs_docs: list, filing_docs: list, filing: Filing) -> list:  # noqa: PLR0912
+    def update_filing_documents(self, drs_docs: list, filing_docs: list, filing: Filing) -> list:
         """
         Get outputs and documents for a ledger filing, adding DRS information if available by mapping on the filing ID.
 
@@ -316,35 +314,28 @@ class DocumentService:
             return []
         if not drs_docs or not filing or filing.paper_only:
             return doc_list
-        drs_filing_id: int = filing.id
         # If DRS reports/documents exist add the DRS download info to the document URLs.
-        if filing and filing.source == filing.Source.COLIN.value:
-            meta_data = filing.meta_data
-            if meta_data and meta_data.get("colinFilingInfo") and meta_data["colinFilingInfo"].get("eventId"):
-                drs_filing_id = meta_data["colinFilingInfo"].get("eventId")
-
+        drs_filing_id: int = self._drs_filing_id(filing)
         receipt_exists: bool = False  # Some colin filings have no receipt - remove if not found.
+        applied_report_types: set = set()
         for doc in drs_docs:
-            if doc.get("eventIdentifier", 0) == drs_filing_id:
-                report_type: str = doc.get("reportType", "")
-                query_params: str = DRS_REPORT_PARAMS.format(report_type=report_type, drs_id=doc.get("identifier"))
-                if report_type == "RECEIPT" and doc_list.get("receipt"):
-                    doc_list["receipt"] = doc_list["receipt"] + query_params
-                    receipt_exists = True
-                elif report_type == "NOA" and doc_list.get("noticeOfArticles"):
-                    doc_list["noticeOfArticles"] = doc_list["noticeOfArticles"] + query_params
-                elif report_type == "FILING":
-                    doc_list = self._update_legal_filing(doc_list, query_params)
-                elif report_type.startswith("FILING"):
-                    # Additional filings
-                    doc_list = self._update_additional_filing(doc_list, query_params, report_type)
-                elif report_type == "CERT":
-                    doc_list = self._update_certificate(doc_list, query_params)
-                elif doc.get("documentClass"):
-                    doc_list = self._update_static_document(doc, doc_list)
-        if not receipt_exists and doc_list.get("receipt") and filing and filing.source == filing.Source.COLIN.value:
+            if doc.get("eventIdentifier", 0) != drs_filing_id:
+                continue
+            doc_list, is_receipt = self._apply_drs_record(doc, doc_list, applied_report_types)
+            receipt_exists = receipt_exists or is_receipt
+        colin_filing: bool = filing.source == Filing.Source.COLIN.value
+        if colin_filing and not receipt_exists and doc_list.get("receipt"):
             del doc_list["receipt"]
         return doc_list
+
+    @staticmethod
+    def _drs_filing_id(filing: Filing) -> int:
+        """Return the event identifier the DRS holds for a filing: the colin event id of a colin filing."""
+        if filing.source == Filing.Source.COLIN.value:
+            meta_data = filing.meta_data
+            if meta_data and meta_data.get("colinFilingInfo") and meta_data["colinFilingInfo"].get("eventId"):
+                return meta_data["colinFilingInfo"]["eventId"]
+        return filing.id
 
     def get_filing_report(self, drs_id: str, report_type: str):
         """
@@ -366,14 +357,15 @@ class DocumentService:
             current_app.logger.error(f"DRS call {get_url} failed status={response.status_code}: {response.content}")
         return response
 
-    def get_drs_id(self, business_identifier: str, filing_identifier: int, report_type: str) -> str:
+    def get_drs_id(self, business_identifier: str, filing_identifier: int, report_type: str) -> str | None:
         """
         Try to get a DRS ID by business identifier, filing identifier and report type.
 
         business_identifier: The business identifier.
         filing_identifier: The filing identifier.
         report_type: The report type.
-        return: The DRS identifier if matching record data found.
+        return: The DRS identifier if matching record data found, None if the DRS holds no such record.
+        raises DrsLookupError: the lookup failed, so it is unknown whether the record exists.
         """
         drs_id = None
         headers = self._get_request_headers(BUSINESS_API_ACCOUNT_ID)
@@ -385,8 +377,12 @@ class DocumentService:
             filing_id=filing_identifier
         )
         response = requests.get(url=get_url, headers=headers)
+        if response.status_code == HTTPStatus.NOT_FOUND:
+            return None  # The normal "not stored yet" case.
         if response.status_code != HTTPStatus.OK:
-            return response.content, response.status_code
+            # A truthy (content, status) tuple used to be returned here and requested as a DRS id by the callers.
+            current_app.logger.error(f"DRS call {get_url} failed status={response.status_code}: {response.content}")
+            raise DrsLookupError(response.status_code)
         response_json = json.loads(response.content)
         for doc in response_json:
             if doc.get("reportType") == report_type and doc.get("eventIdentifier") == filing_identifier:
@@ -405,7 +401,10 @@ class DocumentService:
         """
         if not business_identifier or not filing_identifier or not report_type:
             return None, HTTPStatus.NOT_FOUND
-        drs_id = self.get_drs_id(business_identifier, filing_identifier, report_type)
+        try:
+            drs_id = self.get_drs_id(business_identifier, filing_identifier, report_type)
+        except DrsLookupError as err:
+            return None, err.status_code
         if drs_id:
             response = self.get_filing_report(drs_id, report_type)
             return response.content, response.status_code
@@ -463,18 +462,47 @@ class DocumentService:
             report_type=report_type
         )
         post_url += POST_REPORT_PARAMS.format(filing_date=filing_date, filename=filename)
+        # The report took seconds to render after the DRS lookup in Report._get_report: a concurrent request
+        # for the same report (e.g. the emailer attachments and a dashboard download) may have stored it in
+        # the meantime. A report type is a single slot per filing, so serve that record instead of adding
+        # a second one (#35967).
+        try:
+            existing_drs_id = self.get_drs_id(business_identifier, filing.id, report_type)
+        except DrsLookupError:
+            return self._skip_store(filing.id, report_type, report_response)
+        if existing_drs_id:
+            current_app.logger.info(
+                f"DRS {report_type} report for filing {filing.id} already stored as {existing_drs_id}, skipping create"
+            )
+            return self._get_certified_copy(existing_drs_id, report_type, report_response)
         response = requests.post(url=post_url, headers=headers, data=report_response.content)
         if response.status_code not in (HTTPStatus.OK, HTTPStatus.CREATED):
             current_app.logger.error(f"DRS call {post_url} failed status={response.status_code}: {response.content}")
             return report_response
-        if report_type == ReportTypes.CERT.value:
+        return self._get_certified_copy(self._drs_identifier(response), report_type, report_response)
+
+    @staticmethod
+    def _skip_store(filing_id: int, report_type: str, report_response):
+        """Serve the rendered report without storing it: the DRS lookup failed, so storing it could add a duplicate."""
+        current_app.logger.warning(
+            f"DRS lookup for {report_type} report of filing {filing_id} failed, serving the report without storing it"
+        )
+        return report_response
+
+    @staticmethod
+    def _drs_identifier(response) -> str | None:
+        """Return the identifier of the DRS record in a create or replace response."""
+        response_json = json.loads(response.content)
+        return response_json.get("identifier") if response_json else None
+
+    def _get_certified_copy(self, drs_id: str | None, report_type: str, report_response):
+        """Return the DRS certified copy of a stored NOA or FILING report, or the rendered report otherwise."""
+        if report_type == ReportTypes.CERT.value or not drs_id:
             return report_response
         # Get the certified copy of the NOA and FILING report types.
-        response_json = json.loads(response.content)
-        if response_json and response_json.get("identifier"):
-            response2 = self.get_filing_report(response_json.get("identifier"), report_type)
-            if response2.status_code == HTTPStatus.OK:
-                return response2
+        response = self.get_filing_report(drs_id, report_type)
+        if response.status_code == HTTPStatus.OK:
+            return response
         return report_response
 
     def replace_filing_report(
@@ -497,7 +525,10 @@ class DocumentService:
             return report_response
 
         report_type: str = report_meta.get("reportType")
-        drs_id = self.get_drs_id(business_identifier, filing.id, report_type)
+        try:
+            drs_id = self.get_drs_id(business_identifier, filing.id, report_type)
+        except DrsLookupError:
+            return self._skip_store(filing.id, report_type, report_response)
         if not drs_id:
             return self.create_filing_report(business_identifier, filing, report_meta, report_response)
 
@@ -508,15 +539,7 @@ class DocumentService:
         if response.status_code not in (HTTPStatus.OK, HTTPStatus.CREATED):
             current_app.logger.error(f"DRS call {put_url} failed status={response.status_code}: {response.content}")
             return report_response
-        if report_type == ReportTypes.CERT.value:
-            return report_response
-        # Get the certified copy of the NOA and FILING report types.
-        response_json = json.loads(response.content)
-        if response_json and response_json.get("identifier"):
-            response2 = self.get_filing_report(response_json.get("identifier"), report_type)
-            if response2.status_code == HTTPStatus.OK:
-                return response2
-        return report_response
+        return self._get_certified_copy(self._drs_identifier(response), report_type, report_response)
 
     def _update_static_document(self, doc: dict, doc_list: list) -> list:
         """
@@ -619,12 +642,66 @@ class DocumentService:
             headers["Accept"] = accept_mime_type
         return headers
 
+    def _apply_drs_record(self, doc: dict, doc_list: dict, applied_report_types: set) -> tuple[dict, bool]:
+        """
+        Add one DRS record's download params to the document url it maps to.
+
+        Returns the document list and whether the record was a receipt (some colin filings have none).
+        """
+        report_type: str = doc.get("reportType", "")
+        if self._is_duplicate_report(doc, applied_report_types):
+            return doc_list, False
+        query_params: str = DRS_REPORT_PARAMS.format(report_type=report_type, drs_id=doc.get("identifier"))
+        if report_type == "RECEIPT" and doc_list.get("receipt"):
+            doc_list["receipt"] = self._add_drs_params(doc_list["receipt"], query_params)
+            return doc_list, True
+        if report_type == "NOA" and doc_list.get("noticeOfArticles"):
+            doc_list["noticeOfArticles"] = self._add_drs_params(doc_list["noticeOfArticles"], query_params)
+        elif report_type == "FILING":
+            doc_list = self._update_legal_filing(doc_list, query_params)
+        elif report_type.startswith("FILING"):
+            # Additional filings
+            doc_list = self._update_additional_filing(doc_list, query_params, report_type)
+        elif report_type == "CERT":
+            doc_list = self._update_certificate(doc_list, query_params)
+        elif doc.get("documentClass"):
+            doc_list = self._update_static_document(doc, doc_list)
+        return doc_list, False
+
+    @staticmethod
+    def _is_duplicate_report(doc: dict, applied_report_types: set) -> bool:
+        """
+        Return True for a second DRS record of a report type already applied to the document list.
+
+        A report type is a single slot per filing. Concurrent report requests could store the same report
+        twice (#35967); decorating a url once per record built a malformed "?...?..." link, so only the
+        first record of each report type is used. Static documents carry no reportType and are never skipped.
+        """
+        report_type: str = doc.get("reportType") or ""
+        if not report_type:
+            return False
+        if report_type in applied_report_types:
+            current_app.logger.info(
+                f"Skipping duplicate DRS {report_type} record {doc.get('identifier')} "
+                f"for filing {doc.get('eventIdentifier')}"
+            )
+            return True
+        applied_report_types.add(report_type)
+        return False
+
+    @staticmethod
+    def _add_drs_params(url: str, drs_params: str) -> str:
+        """Append the DRS query params to a document url, unless it already carries a query string."""
+        if not url or "?" in str(url):
+            return url
+        return url + drs_params
+
     def _update_legal_filing(self, doc_list: dict, drs_params: str) -> dict:
         """Add the DRS params to the legal filing document url."""
         if doc_list and doc_list.get("legalFilings"):
             legal_filing = doc_list["legalFilings"][0]
             filing_key = next(iter(legal_filing.keys()))
-            legal_filing[filing_key] = legal_filing[filing_key] + drs_params
+            legal_filing[filing_key] = self._add_drs_params(legal_filing[filing_key], drs_params)
         return doc_list
 
     def _update_additional_filing(self, doc_list: dict, drs_params: str, report_type: str | None = None) -> dict:
@@ -633,18 +710,19 @@ class DocumentService:
         from legal_api.reports.report import ReportMeta
 
         if doc_list.get("specialResolutionApplication"):  # Not in configuration
-            doc_list["specialResolutionApplication"] = doc_list["specialResolutionApplication"] + drs_params
+            doc_list["specialResolutionApplication"] = self._add_drs_params(
+                doc_list["specialResolutionApplication"], drs_params)
             return doc_list
         for legal_filing in (doc_list.get("legalFilings") or [])[1:]:
             # A special resolution accompanying another filing is stored as FILING-2 (#34299); decorate
             # its legal filing entry so the fallback below cannot attach the params to another output.
             if "specialResolution" in legal_filing:
-                legal_filing["specialResolution"] = legal_filing["specialResolution"] + drs_params
+                legal_filing["specialResolution"] = self._add_drs_params(legal_filing["specialResolution"], drs_params)
                 return doc_list
         if report_type == ReportTypes.FILING_2.value and doc_list.get("specialResolution"):
             # A special resolution carried inline on the filing (coop amalgamation) is an additional
             # output rather than its own legal filing entry, and is also stored as FILING-2.
-            doc_list["specialResolution"] = doc_list["specialResolution"] + drs_params
+            doc_list["specialResolution"] = self._add_drs_params(doc_list["specialResolution"], drs_params)
             return doc_list
         if doc_list.get("legalFilings"):
             legal_filing = doc_list["legalFilings"][0]
@@ -666,7 +744,7 @@ class DocumentService:
                                 output_report_type = ReportMeta.reports.get(output, {}).get("reportType")
                                 if report_type and output_report_type and output_report_type != report_type:
                                     continue
-                                doc_list[output] = doc_list[output] + drs_params
+                                doc_list[output] = self._add_drs_params(doc_list[output], drs_params)
                                 break
         return doc_list
 
@@ -675,6 +753,6 @@ class DocumentService:
         if doc_list:
             for key in list(doc_list.keys()):
                 if str(key).find("certificate") > -1:
-                    doc_list[key] = doc_list[key] + drs_params
+                    doc_list[key] = self._add_drs_params(doc_list[key], drs_params)
                     break
         return doc_list
