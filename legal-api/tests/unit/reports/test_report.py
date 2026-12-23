@@ -1539,8 +1539,12 @@ def test_format_agm_extension_data(session, test_name, agm_extension,
     ('rejected', 'REJECTED', AGM_EXTENSION, None,
      'The business is not in good standing.\n\nThe request period for this AGM has expired.\n',
      'The business is not in good standing.\n\nThe request period for this AGM has expired.', ''),
-    ('rejected_numbered_by_staff', 'REJECTED', AGM_EXTENSION, None,
-     ' 1. The AGM was already held.\n2. See the Act. ', '1. The AGM was already held.\n2. See the Act.', ''),
+    # auth-web pre-fills the decline reason from the eligibility result, numbering it when there are several
+    ('rejected_prefilled_by_auth_web', 'REJECTED', AGM_EXTENSION, None,
+     'The extension cannot be granted for the following reasons:\n1. The business is not in good standing.\n'
+     '2. The request period for this AGM has expired.',
+     'The extension cannot be granted for the following reasons:\n1. The business is not in good standing.\n'
+     '2. The request period for this AGM has expired.', ''),
     ('rejected_no_comment', 'REJECTED', AGM_EXTENSION, None, '', '', ''),
     ('completed_date_in_filing', 'COMPLETED', AGM_EXTENSION, None, None, '', 'October 10, 2023'),
     ('completed_date_in_meta', 'COMPLETED', {**AGM_EXTENSION, 'expireDateApprovedExt': None},
