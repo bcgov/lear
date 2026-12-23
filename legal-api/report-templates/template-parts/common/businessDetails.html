@@ -429,11 +429,10 @@
            {% if header.name not in ['incorporationApplication', 'noticeOfWithdrawal'] %}
              <!-- not required for incorporationApplication and noticeOfWithdrawal -->
              <span> | Incorporation #
-               {% if not business or business.identifier.startswith('T') %}
-                  Pending
-               {% else %}
+               {%- if not business or business.identifier.startswith('T') %} Pending
+               {%- else -%}
                   {{business.identifier}}
-               {% endif %}
+               {%- endif -%}
             </span>
            {% endif %}
         {% endif %}
