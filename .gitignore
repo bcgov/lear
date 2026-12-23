@@ -71,6 +71,8 @@ target/
 
 # pyenv
 .python-version
+# root one is tracked: Dependabot reads it for uv.lock updates
+!/.python-version
 
 # celery beat schedule file
 celerybeat-schedule

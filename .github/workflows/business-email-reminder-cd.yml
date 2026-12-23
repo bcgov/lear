@@ -8,7 +8,6 @@ on:
       - hotfix*
     paths:
       - "gcp-jobs/email-reminder/**"
-      - "python/common/**"
   workflow_dispatch:
     inputs:
       target:
