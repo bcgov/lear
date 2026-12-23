@@ -1533,22 +1533,22 @@ def test_format_agm_extension_data(session, test_name, agm_extension,
     assert filing_data['extended_agm_date'] == expected_extended_agm_date
 
 
-@pytest.mark.parametrize('test_name, status, agm_extension, meta_data, review_comments, expected_decline_reasons, '
+@pytest.mark.parametrize('test_name, status, agm_extension, meta_data, review_comments, expected_decline_reason, '
                          'expected_extended_agm_date', [
-    ('awaiting_review', 'AWAITING_REVIEW', AGM_EXTENSION, None, None, [], ''),
+    ('awaiting_review', 'AWAITING_REVIEW', AGM_EXTENSION, None, None, '', ''),
     ('rejected', 'REJECTED', AGM_EXTENSION, None,
      'The business is not in good standing.\n\nThe request period for this AGM has expired.\n',
-     ['The business is not in good standing.', 'The request period for this AGM has expired.'], ''),
-    ('rejected_one_reason', 'REJECTED', AGM_EXTENSION, None,
-     'The AGM was already held.', ['The AGM was already held.'], ''),
-    ('rejected_no_comment', 'REJECTED', AGM_EXTENSION, None, '', [], ''),
-    ('completed_date_in_filing', 'COMPLETED', AGM_EXTENSION, None, None, [], 'October 10, 2023'),
+     'The business is not in good standing.\n\nThe request period for this AGM has expired.', ''),
+    ('rejected_numbered_by_staff', 'REJECTED', AGM_EXTENSION, None,
+     ' 1. The AGM was already held.\n2. See the Act. ', '1. The AGM was already held.\n2. See the Act.', ''),
+    ('rejected_no_comment', 'REJECTED', AGM_EXTENSION, None, '', '', ''),
+    ('completed_date_in_filing', 'COMPLETED', AGM_EXTENSION, None, None, '', 'October 10, 2023'),
     ('completed_date_in_meta', 'COMPLETED', {**AGM_EXTENSION, 'expireDateApprovedExt': None},
-     {'agmExtension': {'expireDateApprovedExt': '2027-09-01'}}, None, [], 'September 1, 2027'),
-    ('paid', 'PAID', AGM_EXTENSION, None, None, [], 'October 10, 2023'),
+     {'agmExtension': {'expireDateApprovedExt': '2027-09-01'}}, None, '', 'September 1, 2027'),
+    ('paid', 'PAID', AGM_EXTENSION, None, None, '', 'October 10, 2023'),
 ])
 def test_format_agm_extension_request_data(session, test_name, status, agm_extension, meta_data, review_comments,
-                                           expected_decline_reasons, expected_extended_agm_date):
+                                           expected_decline_reason, expected_extended_agm_date):
     """Assert the AGM Extension Request shows the request detail and the outcome for its status."""
     report = create_report('BC1234567', 'BC', 'agmExtension', 'agmExtension', agm_extension)
     report._filing.skip_status_listener = True
@@ -1574,7 +1574,7 @@ def test_format_agm_extension_request_data(session, test_name, status, agm_exten
     assert filing_data['prev_agm_ref_date'] == 'October 10, 2023'
     assert filing_data['ext_req_for_agm_year'] is True
     assert filing_data['expire_date_curr_ext'] == 'October 10, 2023'
-    assert filing_data['decline_reasons'] == expected_decline_reasons
+    assert filing_data['decline_reason'] == expected_decline_reason
     assert filing_data['extended_agm_date'] == expected_extended_agm_date
 
 
@@ -1594,7 +1594,7 @@ def test_agm_extension_request_template():
         'recognition_date_time': 'October 3, 2024 at 6:00 am Pacific time',
         'is_first_agm': False, 'agm_year': '2026', 'prev_agm_ref_date': 'October 30, 2026',
         'ext_req_for_agm_year': True, 'expire_date_curr_ext': 'October 30, 2026',
-        'decline_reasons': [], 'extended_agm_date': ''
+        'decline_reason': '', 'extended_agm_date': ''
     }
 
     pending = template.render(base)
@@ -1606,16 +1606,20 @@ def test_agm_extension_request_template():
     assert 'October 3, 2024 at 6:03 am Pacific time' in pending
     assert '[[' not in pending
 
-    declined = template.render({**base, 'decline_reasons': ['The business is not in good standing.',
-                                                           'The request period for this AGM has expired.']})
-    assert 'The extension cannot be granted because:' in declined
-    assert '<li>The business is not in good standing.</li>' in declined
-    assert '<li>The request period for this AGM has expired.</li>' in declined
+    declined = template.render({**base, 'decline_reason': 'The business is not in good standing.\n'
+                                                          'The request period for this AGM has expired.'})
+    assert 'Reason for decline:' in declined
+    # the staff comment is free text: shown as written, line breaks kept, markup escaped
+    assert ('<div class="pt-2" style="white-space: pre-line;">The business is not in good standing.\n'
+            'The request period for this AGM has expired.</div>') in declined
+    assert '<li>' not in declined
+    escaped = template.render({**base, 'decline_reason': 'Fees <b>not</b> paid'})
+    assert 'Fees &lt;b&gt;not&lt;/b&gt; paid' in escaped
 
     approved = template.render({**base, 'header': {**base['header'], 'status': 'COMPLETED'},
                                 'extended_agm_date': 'September 1, 2027'})
     assert 'The AGM date has been extended to September 1, 2027.' in approved
-    assert 'cannot be granted' not in approved
+    assert 'Reason for decline' not in approved
     # the DRS adds the retrieved date to the stored copy of a completed request
     assert '<div class="bold pt-2">Retrieved Date and Time:</div>' not in approved
     assert 'October 3, 2024 at 6:03 am Pacific time' not in approved

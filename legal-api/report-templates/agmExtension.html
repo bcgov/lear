@@ -102,13 +102,9 @@
          <div class="no-page-break">
             <div class="separator mt-4"></div>
             <div class="section-data mt-4">
-               {% if decline_reasons %}
-                  <div>The extension cannot be granted because:</div>
-                  <ol class="pt-2" style="margin: 0; padding-left: 1.25rem;">
-                     {% for reason in decline_reasons %}
-                        <li>{{ reason }}</li>
-                     {% endfor %}
-                  </ol>
+               {% if decline_reason %}
+                  <div>Reason for decline:</div>
+                  <div class="pt-2" style="white-space: pre-line;">{{ decline_reason }}</div>
                {% elif extended_agm_date %}
                   <div>The AGM date has been extended to {{ extended_agm_date }}.</div>
                {% else %}

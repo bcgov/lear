@@ -935,12 +935,12 @@ class Report:  # pylint: disable=too-few-public-methods, too-many-lines
         filing["prev_agm_ref_date"] = Report._format_report_date(agm_extension.get("prevAgmRefDate"))
         filing["expire_date_curr_ext"] = Report._format_report_date(agm_extension.get("expireDateCurrExt"))
 
-        filing["decline_reasons"] = []
+        filing["decline_reason"] = ""
         filing["extended_agm_date"] = ""
         if self._filing.status == Filing.Status.REJECTED.value:
+            # the staff comment is free text, so it is shown as written with its line breaks kept
             review_result = ReviewResult.get_last_review_result(self._filing.id)
-            comments = (review_result.comments if review_result else None) or ""
-            filing["decline_reasons"] = [line.strip() for line in comments.splitlines() if line.strip()]
+            filing["decline_reason"] = ((review_result.comments if review_result else None) or "").strip()
         elif self._filing.status in (Filing.Status.APPROVED.value,
                                      Filing.Status.PAID.value,
                                      Filing.Status.COMPLETED.value):

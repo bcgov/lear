@@ -904,13 +904,13 @@ def test_get_agm_extension_request_in_review(session, client, jwt, mocker, statu
     assert get_pdf_mock.call_args[0][1] == 'agmExtension'
 
 
-@pytest.mark.parametrize('test_name, status, review_comments, expected_decline_reasons', [
-    ('awaiting_review', 'AWAITING_REVIEW', None, []),
+@pytest.mark.parametrize('test_name, status, review_comments, expected_decline_reason', [
+    ('awaiting_review', 'AWAITING_REVIEW', None, ''),
     ('rejected', 'REJECTED', 'The business is not in good standing.\nThe request period for this AGM has expired.',
-     ['The business is not in good standing.', 'The request period for this AGM has expired.']),
+     'The business is not in good standing.\nThe request period for this AGM has expired.'),
 ])
 def test_get_agm_extension_request_renders_outcome(session, client, jwt, mocker, monkeypatch, mock_drs_service,
-                                                   test_name, status, review_comments, expected_decline_reasons):
+                                                   test_name, status, review_comments, expected_decline_reason):
     """Assert the AGM Extension request is rendered with its outcome and is not stored until it is completed."""
     identifier = 'BC7654321'
     business = factory_business(identifier, entity_type=Business.LegalTypes.BCOMP.value)
@@ -943,7 +943,7 @@ def test_get_agm_extension_request_renders_outcome(session, client, jwt, mocker,
     assert template_vars['header']['status'] == status
     assert template_vars['is_first_agm'] is True
     assert template_vars['agm_year'] == '2023'
-    assert template_vars['decline_reasons'] == expected_decline_reasons
+    assert template_vars['decline_reason'] == expected_decline_reason
     assert template_vars['extended_agm_date'] == ''
     # the request is rendered on demand: nothing is stored in the DRS until the request is completed
     assert not [r for r in mock_drs_service.request_history if r.method == 'POST' and 'application-reports' in r.url]
