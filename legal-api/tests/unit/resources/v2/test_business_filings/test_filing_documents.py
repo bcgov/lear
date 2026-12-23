@@ -16,6 +16,7 @@
 
 Test-Suite to ensure that the /businesses/_id_/filings LEDGER SEARCH endpoint is working as expected.
 """
+import base64
 import copy
 import json
 import re
@@ -53,7 +54,7 @@ from registry_schemas.example_data import (
 from registry_schemas.example_data.schema_data import ALTERATION, INCORPORATION, CONTINUATION_IN
 
 from legal_api.core import Filing
-from business_model.models import Business, RegistrationBootstrap
+from business_model.models import Business, RegistrationBootstrap, Review, ReviewResult, ReviewStatus
 from legal_api.services.authz import BASIC_USER, PUBLIC_USER, STAFF_ROLE
 from tests.unit.models import (  # noqa:E501,I001
     factory_business,
@@ -901,6 +902,49 @@ def test_get_agm_extension_request_in_review(session, client, jwt, mocker, statu
 
     assert rv.status_code == HTTPStatus.OK
     assert get_pdf_mock.call_args[0][1] == 'agmExtension'
+
+
+@pytest.mark.parametrize('test_name, status, review_comments, expected_decline_reasons', [
+    ('awaiting_review', 'AWAITING_REVIEW', None, []),
+    ('rejected', 'REJECTED', 'The business is not in good standing.\nThe request period for this AGM has expired.',
+     ['The business is not in good standing.', 'The request period for this AGM has expired.']),
+])
+def test_get_agm_extension_request_renders_outcome(session, client, jwt, mocker, mock_drs_service, test_name, status,
+                                                   review_comments, expected_decline_reasons):
+    """Assert the AGM Extension request is rendered with its outcome and is not stored until it is completed."""
+    identifier = 'BC7654321'
+    business = factory_business(identifier, entity_type=Business.LegalTypes.BCOMP.value)
+    filing = _create_filing_in_review(business, 'agmExtension', AGM_EXTENSION, status, '12345')
+    if review_comments:
+        review = Review()
+        review.filing_id = filing.id
+        review.identifier = identifier
+        review.status = ReviewStatus.REJECTED
+        review_result = ReviewResult()
+        review_result.status = ReviewStatus.REJECTED
+        review_result.comments = review_comments
+        review.review_results.append(review_result)
+        review.save()
+    mocker.patch('business_account.AccountService.get_bearer_token', return_value='service-token')
+    report_mock = mock_drs_service.post(current_app.config.get('REPORT_SVC_URL'), content=b'pdf-content')
+
+    rv = client.get(f'/api/v2/businesses/{identifier}/filings/{filing.id}/documents/agmExtension',
+                    headers=create_header(jwt, [STAFF_ROLE], identifier, **{'accept': 'application/pdf'}))
+
+    assert rv.status_code == HTTPStatus.OK
+    assert rv.data == b'pdf-content'
+    report_request = report_mock.last_request.json()
+    template = base64.b64decode(report_request['template'].strip("'")).decode()
+    assert 'ANNUAL GENERAL MEETING (AGM) EXTENSION REQUEST' in template
+    template_vars = report_request['templateVars']
+    assert template_vars['header']['reportType'] == 'agmExtension'
+    assert template_vars['header']['status'] == status
+    assert template_vars['is_first_agm'] is True
+    assert template_vars['agm_year'] == '2023'
+    assert template_vars['decline_reasons'] == expected_decline_reasons
+    assert template_vars['extended_agm_date'] == ''
+    # the request is rendered on demand: nothing is stored in the DRS until the request is completed
+    assert not [r for r in mock_drs_service.request_history if r.method == 'POST' and 'application-reports' in r.url]
 
 
 @pytest.mark.parametrize('test_name, filing_name, legal_filing, status', [
