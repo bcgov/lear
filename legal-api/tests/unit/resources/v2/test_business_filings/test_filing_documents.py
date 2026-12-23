@@ -909,8 +909,8 @@ def test_get_agm_extension_request_in_review(session, client, jwt, mocker, statu
     ('rejected', 'REJECTED', 'The business is not in good standing.\nThe request period for this AGM has expired.',
      ['The business is not in good standing.', 'The request period for this AGM has expired.']),
 ])
-def test_get_agm_extension_request_renders_outcome(session, client, jwt, mocker, mock_drs_service, test_name, status,
-                                                   review_comments, expected_decline_reasons):
+def test_get_agm_extension_request_renders_outcome(session, client, jwt, mocker, monkeypatch, mock_drs_service,
+                                                   test_name, status, review_comments, expected_decline_reasons):
     """Assert the AGM Extension request is rendered with its outcome and is not stored until it is completed."""
     identifier = 'BC7654321'
     business = factory_business(identifier, entity_type=Business.LegalTypes.BCOMP.value)
@@ -926,7 +926,9 @@ def test_get_agm_extension_request_renders_outcome(session, client, jwt, mocker,
         review.review_results.append(review_result)
         review.save()
     mocker.patch('business_account.AccountService.get_bearer_token', return_value='service-token')
-    report_mock = mock_drs_service.post(current_app.config.get('REPORT_SVC_URL'), content=b'pdf-content')
+    report_svc_url = 'https://report-svc/api/v1/reports'  # the report service url is not configured in CI
+    monkeypatch.setitem(current_app.config, 'REPORT_SVC_URL', report_svc_url)
+    report_mock = mock_drs_service.post(report_svc_url, content=b'pdf-content')
 
     rv = client.get(f'/api/v2/businesses/{identifier}/filings/{filing.id}/documents/agmExtension',
                     headers=create_header(jwt, [STAFF_ROLE], identifier, **{'accept': 'application/pdf'}))
