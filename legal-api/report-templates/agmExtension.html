@@ -6,6 +6,27 @@
       <meta charset="UTF-8">
       <meta name="author" content="BC Registries and Online Services">
       [[common/style.html]]
+      <style>
+         .request-detail-table {
+            width: 100%;
+            table-layout: fixed;
+            border-collapse: collapse;
+         }
+         .request-detail-table td {
+            vertical-align: top;
+            padding-right: 1rem;
+         }
+         /* the pairs sit inside a section-data-table row: keep its borders and spacing off the pairs */
+         .request-detail-table tr:not(:first-child) {
+            border-top: none;
+         }
+         .request-detail-table tr:not(:first-child) td {
+            padding-top: 0.5rem;
+         }
+         .request-detail-table tr:not(:last-child) td {
+            padding-bottom: 0;
+         }
+      </style>
       {% if enable_sandbox %}
          [[common/watermark.html]]
       {% endif %}
@@ -40,33 +61,39 @@
          <div class="section-data no-page-break">
             <table class="section-data-table" role="presentation">
                <tr>
-                  <td class="col-33">
-                     <div class="bold">Is this the first AGM?</div>
-                     <div class="bold pt-2">AGM Year:</div>
-                     {% if not is_first_agm %}
-                        <div class="bold pt-2">Most recent annual reference date or AGM date:</div>
-                     {% endif %}
-                  </td>
-                  <td class="col-67">
-                     <div>{{ 'Yes' if is_first_agm else 'No' }}</div>
-                     <div class="pt-2">{{ agm_year }}</div>
-                     {% if not is_first_agm %}
-                        <div class="pt-2">{{ prev_agm_ref_date }}</div>
-                     {% endif %}
+                  <td>
+                     <table class="request-detail-table" role="presentation">
+                        <tr>
+                           <td class="col-33 bold">Is this the first AGM?</td>
+                           <td>{{ 'Yes' if is_first_agm else 'No' }}</td>
+                        </tr>
+                        <tr>
+                           <td class="col-33 bold">AGM Year:</td>
+                           <td>{{ agm_year }}</td>
+                        </tr>
+                        {% if not is_first_agm %}
+                           <tr>
+                              <td class="col-33 bold">Most recent annual reference date or AGM date:</td>
+                              <td>{{ prev_agm_ref_date }}</td>
+                           </tr>
+                        {% endif %}
+                     </table>
                   </td>
                </tr>
                <tr>
-                  <td class="col-33">
-                     <div class="bold">Has an extension already been granted for this AGM year?</div>
-                     {% if ext_req_for_agm_year %}
-                        <div class="bold pt-2">Date of Extension Expiry:</div>
-                     {% endif %}
-                  </td>
-                  <td class="col-67">
-                     <div>{{ 'Yes' if ext_req_for_agm_year else 'No' }}</div>
-                     {% if ext_req_for_agm_year %}
-                        <div class="pt-2">{{ expire_date_curr_ext }}</div>
-                     {% endif %}
+                  <td>
+                     <table class="request-detail-table" role="presentation">
+                        <tr>
+                           <td class="col-33 bold">Has an extension already been granted for this AGM year?</td>
+                           <td>{{ 'Yes' if ext_req_for_agm_year else 'No' }}</td>
+                        </tr>
+                        {% if ext_req_for_agm_year %}
+                           <tr>
+                              <td class="col-33 bold">Date of Extension Expiry:</td>
+                              <td>{{ expire_date_curr_ext }}</td>
+                           </tr>
+                        {% endif %}
+                     </table>
                   </td>
                </tr>
             </table>
