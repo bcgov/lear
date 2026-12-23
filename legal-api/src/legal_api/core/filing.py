@@ -588,7 +588,6 @@ class Filing:  # pylint: disable=too-many-public-methods
             Filing.FilingTypes.CONSENTAMALGAMATIONOUT.value,
             Filing.FilingTypes.COURTORDER.value,
             Filing.FilingTypes.CONTINUATIONOUT.value,
-            Filing.FilingTypes.AGMEXTENSION.value,
             Filing.FilingTypes.AGMLOCATIONCHANGE.value,
             Filing.FilingTypes.TRANSPARENCY_REGISTER.value,
             Filing.FilingTypes.CHANGEOFLIQUIDATORS.value,
@@ -631,7 +630,6 @@ class Filing:  # pylint: disable=too-many-public-methods
             Filing.FilingTypes.CONSENTAMALGAMATIONOUT.value,
             Filing.FilingTypes.CONTINUATIONOUT.value,
             Filing.FilingTypes.COURTORDER.value,
-            Filing.FilingTypes.AGMEXTENSION.value,
             Filing.FilingTypes.AGMLOCATIONCHANGE.value,
             Filing.FilingTypes.TRANSPARENCY_REGISTER.value,
             Filing.FilingTypes.CHANGEOFOFFICERS.value
@@ -716,7 +714,7 @@ class Filing:  # pylint: disable=too-many-public-methods
 
         if (
             (
-                is_paid_or_withdrawn and
+                (is_paid_or_withdrawn or Filing.has_documents_in_review(filing)) and
                 not (only_receipt or no_legal_filings_before_completion)
             ) or
             is_completed_notice_of_withdrawal

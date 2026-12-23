@@ -16,6 +16,7 @@
 
 Test-Suite to ensure that the /businesses/_id_/filings LEDGER SEARCH endpoint is working as expected.
 """
+import base64
 import copy
 import json
 import re
@@ -53,7 +54,7 @@ from registry_schemas.example_data import (
 from registry_schemas.example_data.schema_data import ALTERATION, INCORPORATION, CONTINUATION_IN
 
 from legal_api.core import Filing
-from business_model.models import Business, RegistrationBootstrap
+from business_model.models import Business, RegistrationBootstrap, Review, ReviewResult, ReviewStatus
 from legal_api.services.authz import BASIC_USER, PUBLIC_USER, STAFF_ROLE
 from tests.unit.models import (  # noqa:E501,I001
     factory_business,
@@ -258,11 +259,11 @@ def make_expected_documents(identifier, expected_docs=None, expected_legal_filin
     ('ulc_annual_report_paid', 'BC7654321', Business.LegalTypes.BC_ULC_COMPANY.value, 'annualReport', ANNUAL_REPORT, Filing.Status.PAID, ['receipt'], ['annualReport'], None, HTTPStatus.OK, '2017-10-01'),
     ('cp_annual_report_paid', 'CP7654321', Business.LegalTypes.COOP.value, 'annualReport', ANNUAL_REPORT, Filing.Status.PAID, ['receipt'], ['annualReport'], None, HTTPStatus.OK, '2017-10-01'),
     ('ben_annual_report_paid', 'BC7654321', Business.LegalTypes.BCOMP.value, 'annualReport', ANNUAL_REPORT, Filing.Status.PAID, ['receipt'], ['annualReport'], None, HTTPStatus.OK, '2017-10-01'),
-    ('ben_agmExtension_completed', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.COMPLETED, ['letterOfAgmExtension', 'receipt'], None, None, HTTPStatus.OK, '2017-10-01'),
-    ('ben_agmLocationChange_paid', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.PAID, ['receipt'], None, None, HTTPStatus.OK, '2017-10-01'),
-    ('ben_agmExtension_awaiting_review', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.AWAITING_REVIEW, ['receipt'], None, None, HTTPStatus.OK, '2017-10-01'),
-    ('ben_agmExtension_awaiting_review_no_payment', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.AWAITING_REVIEW, [], None, None, HTTPStatus.OK, None),
-    ('ben_agmExtension_rejected', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.REJECTED, ['receipt'], None, None, HTTPStatus.OK, '2017-10-01'),
+    ('ben_agmExtension_completed', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.COMPLETED, ['letterOfAgmExtension', 'receipt'], ['agmExtension'], None, HTTPStatus.OK, '2017-10-01'),
+    ('ben_agmExtension_paid', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.PAID, ['receipt'], ['agmExtension'], None, HTTPStatus.OK, '2017-10-01'),
+    ('ben_agmExtension_awaiting_review', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.AWAITING_REVIEW, ['receipt'], ['agmExtension'], None, HTTPStatus.OK, '2017-10-01'),
+    ('ben_agmExtension_awaiting_review_no_payment', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.AWAITING_REVIEW, [], ['agmExtension'], None, HTTPStatus.OK, None),
+    ('ben_agmExtension_rejected', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.REJECTED, ['receipt'], ['agmExtension'], None, HTTPStatus.OK, '2017-10-01'),
     ('ben_agmLocationChange_awaiting_review', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmLocationChange', AGM_LOCATION_CHANGE, Filing.Status.AWAITING_REVIEW, None, None, None, HTTPStatus.NOT_FOUND, '2017-10-01'),
     ('ben_agmLocationChange_rejected', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmLocationChange', AGM_LOCATION_CHANGE, Filing.Status.REJECTED, None, None, None, HTTPStatus.NOT_FOUND, '2017-10-01'),
     ('ben_agmLocationChange_completed', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmLocationChange', AGM_LOCATION_CHANGE, Filing.Status.COMPLETED, ['letterOfAgmLocationChange', 'receipt'], None, None, HTTPStatus.OK, '2017-10-01'),
@@ -885,6 +886,67 @@ def test_get_receipt_agm_extension_in_review(session, client, jwt, requests_mock
 
     assert rv.status_code == HTTPStatus.CREATED
     assert pay_mock.called
+
+
+@pytest.mark.parametrize('status', ['AWAITING_REVIEW', 'REJECTED'])
+def test_get_agm_extension_request_in_review(session, client, jwt, mocker, status):
+    """Assert that the AGM Extension request PDF can be downloaded while it is in review or declined."""
+    identifier = 'BC7654321'
+    business = factory_business(identifier, entity_type=Business.LegalTypes.BCOMP.value)
+    filing = _create_filing_in_review(business, 'agmExtension', AGM_EXTENSION, status, '12345')
+    get_pdf_mock = mocker.patch('legal_api.resources.v2.business.business_filings.business_documents.get_pdf',
+                                return_value=(b'pdf-content', HTTPStatus.OK))
+
+    rv = client.get(f'/api/v2/businesses/{identifier}/filings/{filing.id}/documents/agmExtension',
+                    headers=create_header(jwt, [STAFF_ROLE], identifier, **{'accept': 'application/pdf'}))
+
+    assert rv.status_code == HTTPStatus.OK
+    assert get_pdf_mock.call_args[0][1] == 'agmExtension'
+
+
+@pytest.mark.parametrize('test_name, status, review_comments, expected_decline_reason', [
+    ('awaiting_review', 'AWAITING_REVIEW', None, ''),
+    ('rejected', 'REJECTED', 'The business is not in good standing.\nThe request period for this AGM has expired.',
+     'The business is not in good standing.\nThe request period for this AGM has expired.'),
+])
+def test_get_agm_extension_request_renders_outcome(session, client, jwt, mocker, monkeypatch, mock_drs_service,
+                                                   test_name, status, review_comments, expected_decline_reason):
+    """Assert the AGM Extension request is rendered with its outcome and is not stored until it is completed."""
+    identifier = 'BC7654321'
+    business = factory_business(identifier, entity_type=Business.LegalTypes.BCOMP.value)
+    filing = _create_filing_in_review(business, 'agmExtension', AGM_EXTENSION, status, '12345')
+    if review_comments:
+        review = Review()
+        review.filing_id = filing.id
+        review.identifier = identifier
+        review.status = ReviewStatus.REJECTED
+        review_result = ReviewResult()
+        review_result.status = ReviewStatus.REJECTED
+        review_result.comments = review_comments
+        review.review_results.append(review_result)
+        review.save()
+    mocker.patch('business_account.AccountService.get_bearer_token', return_value='service-token')
+    report_svc_url = 'https://report-svc/api/v1/reports'  # the report service url is not configured in CI
+    monkeypatch.setitem(current_app.config, 'REPORT_SVC_URL', report_svc_url)
+    report_mock = mock_drs_service.post(report_svc_url, content=b'pdf-content')
+
+    rv = client.get(f'/api/v2/businesses/{identifier}/filings/{filing.id}/documents/agmExtension',
+                    headers=create_header(jwt, [STAFF_ROLE], identifier, **{'accept': 'application/pdf'}))
+
+    assert rv.status_code == HTTPStatus.OK
+    assert rv.data == b'pdf-content'
+    report_request = report_mock.last_request.json()
+    template = base64.b64decode(report_request['template'].strip("'")).decode()
+    assert 'ANNUAL GENERAL MEETING (AGM) EXTENSION REQUEST' in template
+    template_vars = report_request['templateVars']
+    assert template_vars['header']['reportType'] == 'agmExtension'
+    assert template_vars['header']['status'] == status
+    assert template_vars['is_first_agm'] is True
+    assert template_vars['agm_year'] == '2023'
+    assert template_vars['decline_reason'] == expected_decline_reason
+    assert template_vars['extended_agm_date'] == ''
+    # the request is rendered on demand: nothing is stored in the DRS until the request is completed
+    assert not [r for r in mock_drs_service.request_history if r.method == 'POST' and 'application-reports' in r.url]
 
 
 @pytest.mark.parametrize('test_name, filing_name, legal_filing, status', [

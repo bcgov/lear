@@ -42,6 +42,7 @@ from business_model.models import (
     Filing,
     OfficeType,
     PartyRole,
+    ReviewResult,
     UserRoles,
 )
 from business_model.models.business import ASSOCIATION_TYPE_DESC
@@ -393,6 +394,8 @@ class Report:  # pylint: disable=too-few-public-methods, too-many-lines
             self._format_transition_data(filing)
         elif self._report_key == "dissolution":
             self._format_dissolution_data(filing)
+        elif self._report_key == "agmExtension":
+            self._format_agm_extension_request_data(filing)
         elif self._report_key == "letterOfAgmExtension":
             self._format_agm_extension_data(filing)
         elif self._report_key == "letterOfAgmLocationChange":
@@ -918,6 +921,39 @@ class Report:  # pylint: disable=too-few-public-methods, too-many-lines
             get_office_revision(self._filing.id, self._filing.transaction_id, self._business.id)
         with suppress(KeyError):
             self._format_address(filing["offices"]["registeredOffice"]["mailingAddress"])
+
+    def _format_agm_extension_request_data(self, filing):
+        """Set the request detail and the outcome of the AGM Extension Request.
+
+        The request is rendered while it waits for staff and once it is declined, so the detail comes from the
+        filing json rather than the meta data the filer writes on completion.
+        """
+        agm_extension = filing.get("agmExtension", {})
+        filing["is_first_agm"] = agm_extension.get("isFirstAgm", False)
+        filing["agm_year"] = agm_extension.get("year", "")
+        filing["ext_req_for_agm_year"] = agm_extension.get("extReqForAgmYear", False)
+        filing["prev_agm_ref_date"] = Report._format_report_date(agm_extension.get("prevAgmRefDate"))
+        filing["expire_date_curr_ext"] = Report._format_report_date(agm_extension.get("expireDateCurrExt"))
+
+        filing["decline_reason"] = ""
+        filing["extended_agm_date"] = ""
+        if self._filing.status == Filing.Status.REJECTED.value:
+            # the staff comment is free text, so it is shown as written with its line breaks kept
+            review_result = ReviewResult.get_last_review_result(self._filing.id)
+            filing["decline_reason"] = ((review_result.comments if review_result else None) or "").strip()
+        elif self._filing.status in (Filing.Status.APPROVED.value,
+                                     Filing.Status.PAID.value,
+                                     Filing.Status.COMPLETED.value):
+            meta_agm_extension = (self._filing.meta_data or {}).get("agmExtension", {})
+            filing["extended_agm_date"] = Report._format_report_date(
+                agm_extension.get("expireDateApprovedExt") or meta_agm_extension.get("expireDateApprovedExt"))
+
+    @staticmethod
+    def _format_report_date(date_str: str | None) -> str:
+        """Return the date string in the report's date format, or an empty string."""
+        if not date_str:
+            return ""
+        return LegislationDatetime.as_legislation_timezone_from_date_str(date_str).strftime(OUTPUT_DATE_FORMAT)
 
     def _format_agm_location_change_data(self, filing):
         agm_location = filing.get("agmLocationChange", {}).get("agmLocation", "")
@@ -2166,6 +2202,11 @@ class ReportMeta:  # pylint: disable=too-few-public-methods
         "consentContinuationOut": {
             "filingDescription": "Continue Out Application",
             "fileName": "consentContinuationOut",
+            "reportType": ReportTypes.FILING.value
+        },
+        "agmExtension": {
+            "filingDescription": "AGM Extension Request",
+            "fileName": "agmExtension",
             "reportType": ReportTypes.FILING.value
         },
         "letterOfAgmExtension": {
