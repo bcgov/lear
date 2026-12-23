@@ -1585,7 +1585,8 @@ def test_agm_extension_request_template():
     report._report_key = 'agmExtension'
     template = Environment(autoescape=True).from_string(report._get_template())
     base = {
-        'header': {'name': 'agmExtension', 'filingId': 1},
+        'header': {'name': 'agmExtension', 'filingId': 1, 'status': 'AWAITING_REVIEW'},
+        'report_date_time': 'October 3, 2024 at 6:03 am Pacific time',
         'business': {'identifier': 'BC1234567', 'legalName': 'TEST INC.', 'legalType': 'BC'},
         'entityDescription': 'BC Limited Company', 'entityAct': 'Business Corporations Act',
         'registrarInfo': {'name': 'T.K. SPARKS', 'signature': ''},
@@ -1601,6 +1602,8 @@ def test_agm_extension_request_template():
     assert 'Most recent annual reference date or AGM date:' in pending
     assert 'Date of Extension Expiry:' in pending
     assert 'Recognition Date and Time:' in pending
+    assert '<div class="bold pt-2">Retrieved Date and Time:</div>' in pending
+    assert 'October 3, 2024 at 6:03 am Pacific time' in pending
     assert '[[' not in pending
 
     declined = template.render({**base, 'decline_reasons': ['The business is not in good standing.',
@@ -1609,9 +1612,13 @@ def test_agm_extension_request_template():
     assert '<li>The business is not in good standing.</li>' in declined
     assert '<li>The request period for this AGM has expired.</li>' in declined
 
-    approved = template.render({**base, 'extended_agm_date': 'September 1, 2027'})
+    approved = template.render({**base, 'header': {**base['header'], 'status': 'COMPLETED'},
+                                'extended_agm_date': 'September 1, 2027'})
     assert 'The AGM date has been extended to September 1, 2027.' in approved
     assert 'cannot be granted' not in approved
+    # the DRS adds the retrieved date to the stored copy of a completed request
+    assert '<div class="bold pt-2">Retrieved Date and Time:</div>' not in approved
+    assert 'October 3, 2024 at 6:03 am Pacific time' not in approved
 
     first_agm = template.render({**base, 'is_first_agm': True, 'ext_req_for_agm_year': False})
     assert 'Most recent annual reference date or AGM date:' not in first_agm
