@@ -36,6 +36,7 @@ jobs:
     with:
       target: ${{ inputs.target }}
       app_name: "business-pay"
+      cd_runner_version: "1.2.4"
       working_directory: "./queue_services/business-pay"
       build_context: "."
       redeploy: ${{ inputs.redeploy }}
