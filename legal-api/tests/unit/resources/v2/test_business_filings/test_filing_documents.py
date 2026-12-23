@@ -258,11 +258,11 @@ def make_expected_documents(identifier, expected_docs=None, expected_legal_filin
     ('ulc_annual_report_paid', 'BC7654321', Business.LegalTypes.BC_ULC_COMPANY.value, 'annualReport', ANNUAL_REPORT, Filing.Status.PAID, ['receipt'], ['annualReport'], None, HTTPStatus.OK, '2017-10-01'),
     ('cp_annual_report_paid', 'CP7654321', Business.LegalTypes.COOP.value, 'annualReport', ANNUAL_REPORT, Filing.Status.PAID, ['receipt'], ['annualReport'], None, HTTPStatus.OK, '2017-10-01'),
     ('ben_annual_report_paid', 'BC7654321', Business.LegalTypes.BCOMP.value, 'annualReport', ANNUAL_REPORT, Filing.Status.PAID, ['receipt'], ['annualReport'], None, HTTPStatus.OK, '2017-10-01'),
-    ('ben_agmExtension_completed', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.COMPLETED, ['letterOfAgmExtension', 'receipt'], None, None, HTTPStatus.OK, '2017-10-01'),
-    ('ben_agmLocationChange_paid', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.PAID, ['receipt'], None, None, HTTPStatus.OK, '2017-10-01'),
-    ('ben_agmExtension_awaiting_review', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.AWAITING_REVIEW, ['receipt'], None, None, HTTPStatus.OK, '2017-10-01'),
-    ('ben_agmExtension_awaiting_review_no_payment', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.AWAITING_REVIEW, [], None, None, HTTPStatus.OK, None),
-    ('ben_agmExtension_rejected', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.REJECTED, ['receipt'], None, None, HTTPStatus.OK, '2017-10-01'),
+    ('ben_agmExtension_completed', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.COMPLETED, ['letterOfAgmExtension', 'receipt'], ['agmExtension'], None, HTTPStatus.OK, '2017-10-01'),
+    ('ben_agmExtension_paid', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.PAID, ['receipt'], ['agmExtension'], None, HTTPStatus.OK, '2017-10-01'),
+    ('ben_agmExtension_awaiting_review', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.AWAITING_REVIEW, ['receipt'], ['agmExtension'], None, HTTPStatus.OK, '2017-10-01'),
+    ('ben_agmExtension_awaiting_review_no_payment', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.AWAITING_REVIEW, [], ['agmExtension'], None, HTTPStatus.OK, None),
+    ('ben_agmExtension_rejected', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmExtension', AGM_EXTENSION, Filing.Status.REJECTED, ['receipt'], ['agmExtension'], None, HTTPStatus.OK, '2017-10-01'),
     ('ben_agmLocationChange_awaiting_review', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmLocationChange', AGM_LOCATION_CHANGE, Filing.Status.AWAITING_REVIEW, None, None, None, HTTPStatus.NOT_FOUND, '2017-10-01'),
     ('ben_agmLocationChange_rejected', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmLocationChange', AGM_LOCATION_CHANGE, Filing.Status.REJECTED, None, None, None, HTTPStatus.NOT_FOUND, '2017-10-01'),
     ('ben_agmLocationChange_completed', 'BC7654321', Business.LegalTypes.BCOMP.value, 'agmLocationChange', AGM_LOCATION_CHANGE, Filing.Status.COMPLETED, ['letterOfAgmLocationChange', 'receipt'], None, None, HTTPStatus.OK, '2017-10-01'),
@@ -885,6 +885,22 @@ def test_get_receipt_agm_extension_in_review(session, client, jwt, requests_mock
 
     assert rv.status_code == HTTPStatus.CREATED
     assert pay_mock.called
+
+
+@pytest.mark.parametrize('status', ['AWAITING_REVIEW', 'REJECTED'])
+def test_get_agm_extension_request_in_review(session, client, jwt, mocker, status):
+    """Assert that the AGM Extension request PDF can be downloaded while it is in review or declined."""
+    identifier = 'BC7654321'
+    business = factory_business(identifier, entity_type=Business.LegalTypes.BCOMP.value)
+    filing = _create_filing_in_review(business, 'agmExtension', AGM_EXTENSION, status, '12345')
+    get_pdf_mock = mocker.patch('legal_api.resources.v2.business.business_filings.business_documents.get_pdf',
+                                return_value=(b'pdf-content', HTTPStatus.OK))
+
+    rv = client.get(f'/api/v2/businesses/{identifier}/filings/{filing.id}/documents/agmExtension',
+                    headers=create_header(jwt, [STAFF_ROLE], identifier, **{'accept': 'application/pdf'}))
+
+    assert rv.status_code == HTTPStatus.OK
+    assert get_pdf_mock.call_args[0][1] == 'agmExtension'
 
 
 @pytest.mark.parametrize('test_name, filing_name, legal_filing, status', [

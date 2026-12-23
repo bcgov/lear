@@ -24,7 +24,7 @@ import pytest
 from flask import current_app
 
 from business_common.utils.legislation_datetime import LegislationDatetime
-from business_model.models import Business, PartyRole, db
+from business_model.models import Business, PartyRole, Review, ReviewResult, ReviewStatus, db
 from business_model.models.db import VersioningProxy
 from legal_api.exceptions import BusinessException
 from legal_api.reports.document_service import DocumentService
@@ -1531,6 +1531,91 @@ def test_format_agm_extension_data(session, test_name, agm_extension,
 
     assert filing_data['original_agm_date'] == expected_original_agm_date
     assert filing_data['extended_agm_date'] == expected_extended_agm_date
+
+
+@pytest.mark.parametrize('test_name, status, agm_extension, meta_data, review_comments, expected_decline_reasons, '
+                         'expected_extended_agm_date', [
+    ('awaiting_review', 'AWAITING_REVIEW', AGM_EXTENSION, None, None, [], ''),
+    ('rejected', 'REJECTED', AGM_EXTENSION, None,
+     'The business is not in good standing.\n\nThe request period for this AGM has expired.\n',
+     ['The business is not in good standing.', 'The request period for this AGM has expired.'], ''),
+    ('rejected_one_reason', 'REJECTED', AGM_EXTENSION, None,
+     'The AGM was already held.', ['The AGM was already held.'], ''),
+    ('rejected_no_comment', 'REJECTED', AGM_EXTENSION, None, '', [], ''),
+    ('completed_date_in_filing', 'COMPLETED', AGM_EXTENSION, None, None, [], 'October 10, 2023'),
+    ('completed_date_in_meta', 'COMPLETED', {**AGM_EXTENSION, 'expireDateApprovedExt': None},
+     {'agmExtension': {'expireDateApprovedExt': '2027-09-01'}}, None, [], 'September 1, 2027'),
+    ('paid', 'PAID', AGM_EXTENSION, None, None, [], 'October 10, 2023'),
+])
+def test_format_agm_extension_request_data(session, test_name, status, agm_extension, meta_data, review_comments,
+                                           expected_decline_reasons, expected_extended_agm_date):
+    """Assert the AGM Extension Request shows the request detail and the outcome for its status."""
+    report = create_report('BC1234567', 'BC', 'agmExtension', 'agmExtension', agm_extension)
+    report._filing.skip_status_listener = True
+    report._filing._status = status
+    report._filing._meta_data = meta_data
+    report._filing.save()
+    if review_comments is not None:
+        review = Review()
+        review.filing_id = report._filing.id
+        review.identifier = 'BC1234567'
+        review.status = ReviewStatus.REJECTED
+        review_result = ReviewResult()
+        review_result.status = ReviewStatus.REJECTED
+        review_result.comments = review_comments
+        review.review_results.append(review_result)
+        review.save()
+
+    filing_data = report._filing.filing_json['filing']
+    report._format_agm_extension_request_data(filing_data)
+
+    assert filing_data['is_first_agm'] is True
+    assert filing_data['agm_year'] == '2023'
+    assert filing_data['prev_agm_ref_date'] == 'October 10, 2023'
+    assert filing_data['ext_req_for_agm_year'] is True
+    assert filing_data['expire_date_curr_ext'] == 'October 10, 2023'
+    assert filing_data['decline_reasons'] == expected_decline_reasons
+    assert filing_data['extended_agm_date'] == expected_extended_agm_date
+
+
+def test_agm_extension_request_template():
+    """Assert the AGM Extension Request template renders each outcome from the formatted data."""
+    from jinja2 import Environment
+    report = Report(None)
+    report._report_key = 'agmExtension'
+    template = Environment(autoescape=True).from_string(report._get_template())
+    base = {
+        'header': {'name': 'agmExtension', 'filingId': 1},
+        'business': {'identifier': 'BC1234567', 'legalName': 'TEST INC.', 'legalType': 'BC'},
+        'entityDescription': 'BC Limited Company', 'entityAct': 'Business Corporations Act',
+        'registrarInfo': {'name': 'T.K. SPARKS', 'signature': ''},
+        'filing_date_time': 'October 3, 2024 at 6:00 am Pacific time',
+        'recognition_date_time': 'October 3, 2024 at 6:00 am Pacific time',
+        'is_first_agm': False, 'agm_year': '2026', 'prev_agm_ref_date': 'October 30, 2026',
+        'ext_req_for_agm_year': True, 'expire_date_curr_ext': 'October 30, 2026',
+        'decline_reasons': [], 'extended_agm_date': ''
+    }
+
+    pending = template.render(base)
+    assert 'BC Registries will review your documents and contact you with the results.' in pending
+    assert 'Most recent annual reference date or AGM date:' in pending
+    assert 'Date of Extension Expiry:' in pending
+    assert 'Recognition Date and Time:' in pending
+    assert '[[' not in pending
+
+    declined = template.render({**base, 'decline_reasons': ['The business is not in good standing.',
+                                                           'The request period for this AGM has expired.']})
+    assert 'The extension cannot be granted because:' in declined
+    assert '<li>The business is not in good standing.</li>' in declined
+    assert '<li>The request period for this AGM has expired.</li>' in declined
+
+    approved = template.render({**base, 'extended_agm_date': 'September 1, 2027'})
+    assert 'The AGM date has been extended to September 1, 2027.' in approved
+    assert 'cannot be granted' not in approved
+
+    first_agm = template.render({**base, 'is_first_agm': True, 'ext_req_for_agm_year': False})
+    assert 'Most recent annual reference date or AGM date:' not in first_agm
+    assert 'Date of Extension Expiry:' not in first_agm
 # ---------------------------------------------------------------------------
 # Tests for Report._set_amalgamating_businesses
 # ---------------------------------------------------------------------------
