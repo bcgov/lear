@@ -16,6 +16,7 @@
 from datetime import datetime
 from enum import Enum
 from http import HTTPStatus
+from urllib.parse import urlparse
 
 import datedelta
 import pytz
@@ -26,6 +27,26 @@ from business_account import AccountService
 from business_model.models import Filing
 
 from .utils import get_str
+
+METADATA_IDENTITY_URL = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity"
+
+
+def namex_id_token_header(url: str) -> dict:
+    """Return a cloud run id token header for the namex api, empty if it can't be fetched."""
+    parsed = urlparse(url or "")
+    if parsed.scheme != "https":
+        return {}
+    try:
+        # cloud run IAM token from the metadata server, keeps the keycloak token in Authorization
+        resp = requests.get(METADATA_IDENTITY_URL,
+                            params={"audience": f"{parsed.scheme}://{parsed.netloc}"},
+                            headers={"Metadata-Flavor": "Google"},
+                            timeout=5)
+        resp.raise_for_status()
+        return {"X-Serverless-Authorization": f"Bearer {resp.text}"}
+    except Exception as err:  # pylint: disable=broad-except
+        current_app.logger.warning(f"Namex API id token fetch failed: {err}")
+        return {}
 
 
 class NameXService:
@@ -60,7 +81,8 @@ class NameXService:
         # Perform proxy call using the inputted identifier (e.g. NR 1234567)
         nr_response = requests.get(namex_url + "/requests/" + identifier, headers={
             "Content-Type": "application/json",
-            "Authorization": "Bearer " + token
+            "Authorization": "Bearer " + token,
+            **namex_id_token_header(namex_url)
         })
 
         return nr_response
@@ -77,7 +99,8 @@ class NameXService:
                                     json={"identifiers": identifiers},
                                     headers={
                                         "Content-Type": "application/json",
-                                        "Authorization": "Bearer " + token
+                                        "Authorization": "Bearer " + token,
+                                        **namex_id_token_header(namex_url)
                                     })
 
         return nr_response
@@ -103,7 +126,8 @@ class NameXService:
         # Perform update proxy call using nr number (e.g. NR 1234567)
         nr_response = requests.put(namex_url + "/requests/" + nr_json["nrNum"], headers={
             "Content-Type": "application/json",
-            "Authorization": "Bearer " + token
+            "Authorization": "Bearer " + token,
+            **namex_id_token_header(namex_url)
         }, json=nr_json)
 
         return nr_response
