@@ -59,6 +59,7 @@ class NameXService:
 
         # Perform proxy call using the inputted identifier (e.g. NR 1234567)
         nr_response = requests.get(namex_url + "/requests/" + identifier, headers={
+            **AccountService.get_id_token_header(namex_url),
             "Content-Type": "application/json",
             "Authorization": "Bearer " + token
         })
@@ -76,6 +77,7 @@ class NameXService:
         nr_response = requests.post(namex_url + "/requests/search",
                                     json={"identifiers": identifiers},
                                     headers={
+                                        **AccountService.get_id_token_header(namex_url),
                                         "Content-Type": "application/json",
                                         "Authorization": "Bearer " + token
                                     })
@@ -102,6 +104,7 @@ class NameXService:
 
         # Perform update proxy call using nr number (e.g. NR 1234567)
         nr_response = requests.put(namex_url + "/requests/" + nr_json["nrNum"], headers={
+            **AccountService.get_id_token_header(namex_url),
             "Content-Type": "application/json",
             "Authorization": "Bearer " + token
         }, json=nr_json)

@@ -15,6 +15,7 @@
 import json
 from http import HTTPStatus
 from typing import Any, ClassVar
+from urllib.parse import urlparse
 
 import requests
 from flask import current_app, has_request_context
@@ -33,6 +34,9 @@ class AccountService:
 
     BEARER: ClassVar[str] = "Bearer "
     CONTENT_TYPE_JSON: ClassVar[dict[str, str]] = {"Content-Type": "application/json"}
+    METADATA_IDENTITY_URL: ClassVar[str] = (
+        "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity"
+    )
 
     jwt: ClassVar[JwtManager | None] = None
 
@@ -40,6 +44,24 @@ class AccountService:
         timeout = int(current_app.config.get("ACCOUNT_SVC_TIMEOUT", 20))
     except Exception:
         timeout = 20
+
+    @classmethod
+    def get_id_token_header(cls, url: str) -> dict:
+        """Return a cloud run id token header for calling url, empty if it can't be fetched."""
+        parsed = urlparse(url or "")
+        if parsed.scheme != "https":
+            return {}
+        try:
+            # cloud run IAM token from the metadata server, sent next to the keycloak token in Authorization
+            resp = requests.get(cls.METADATA_IDENTITY_URL,
+                                params={"audience": f"{parsed.scheme}://{parsed.netloc}"},
+                                headers={"Metadata-Flavor": "Google"},
+                                timeout=5)
+            resp.raise_for_status()
+            return {"X-Serverless-Authorization": cls.BEARER + resp.text}
+        except Exception as err:
+            current_app.logger.warning(f"Cloud run id token fetch failed: {err}")
+            return {}
 
     @classmethod
     def get_bearer_token(cls):

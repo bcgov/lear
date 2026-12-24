@@ -60,7 +60,8 @@ def consume_nr(business: Business,
             
             rv = requests.patch(
                 url="/".join([namex_svc_url.rstrip("/"), "requests", nr_num]),
-                headers={**AccountService.CONTENT_TYPE_JSON,
+                headers={**AccountService.get_id_token_header(namex_svc_url),
+                         **AccountService.CONTENT_TYPE_JSON,
                          "Authorization": AccountService.BEARER + token},
                 data=data,
                 timeout=AccountService.timeout

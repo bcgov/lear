@@ -77,3 +77,28 @@ def test_get_contacts(app, jwt, requests_mock, test_num, user_token, idir_email,
         assert contact_data["firstName"] == mock_user_data["firstname"]
         assert contact_data["lastName"] == mock_user_data["lastname"]
         assert contact_data["street"] == mock_org_data["mailingAddress"]["street"]
+
+
+def test_get_id_token_header(app, requests_mock):
+    """Assert the cloud run token is fetched for the url's origin."""
+    requests_mock.get(AccountService.METADATA_IDENTITY_URL, text="gcp-token")
+    with app.app_context():
+        header = AccountService.get_id_token_header("https://namex-api-dev.example.run.app/api/v1")
+    assert header == {"X-Serverless-Authorization": "Bearer gcp-token"}
+    assert requests_mock.last_request.qs == {"audience": ["https://namex-api-dev.example.run.app"]}
+    assert requests_mock.last_request.headers["Metadata-Flavor"] == "Google"
+
+
+def test_get_id_token_header_skips_non_https(app, requests_mock):
+    """Assert no token is fetched for local or http urls."""
+    with app.app_context():
+        assert AccountService.get_id_token_header("http://localhost:5000/api/v1") == {}
+        assert AccountService.get_id_token_header(None) == {}
+    assert not requests_mock.called
+
+
+def test_get_id_token_header_failure_is_ignored(app, requests_mock):
+    """Assert a metadata server failure returns no header instead of raising."""
+    requests_mock.get(AccountService.METADATA_IDENTITY_URL, status_code=404)
+    with app.app_context():
+        assert AccountService.get_id_token_header("https://namex-api-dev.example.run.app/api/v1") == {}
