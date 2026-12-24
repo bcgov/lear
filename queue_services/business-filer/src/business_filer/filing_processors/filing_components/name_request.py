@@ -34,7 +34,6 @@
 """Actions related to the name requests of a business."""
 import json
 from http import HTTPStatus
-from urllib.parse import urlparse
 
 import requests
 from business_model.models import Business, Filing
@@ -44,26 +43,6 @@ from flask import current_app
 from business_account import AccountService
 from business_filer.exceptions import QueueException
 from business_filer.services.utils import get_str
-
-METADATA_IDENTITY_URL = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity"
-
-
-def namex_id_token_header(url: str) -> dict:
-    """Return a cloud run id token header for the namex api, empty if it can't be fetched."""
-    parsed = urlparse(url or "")
-    if parsed.scheme != "https":
-        return {}
-    try:
-        # cloud run IAM token from the metadata server, keeps the keycloak token in Authorization
-        resp = requests.get(METADATA_IDENTITY_URL,
-                            params={"audience": f"{parsed.scheme}://{parsed.netloc}"},
-                            headers={"Metadata-Flavor": "Google"},
-                            timeout=5)
-        resp.raise_for_status()
-        return {"X-Serverless-Authorization": f"Bearer {resp.text}"}
-    except Exception as err:  # pylint: disable=broad-except
-        current_app.logger.warning(f"Namex API id token fetch failed: {err}")
-        return {}
 
 
 def consume_nr(business: Business,
@@ -81,9 +60,9 @@ def consume_nr(business: Business,
             
             rv = requests.patch(
                 url="/".join([namex_svc_url.rstrip("/"), "requests", nr_num]),
-                headers={**AccountService.CONTENT_TYPE_JSON,
-                         "Authorization": AccountService.BEARER + token,
-                         **namex_id_token_header(namex_svc_url)},
+                headers={**AccountService.get_id_token_header(namex_svc_url),
+                         **AccountService.CONTENT_TYPE_JSON,
+                         "Authorization": AccountService.BEARER + token},
                 data=data,
                 timeout=AccountService.timeout
             )
