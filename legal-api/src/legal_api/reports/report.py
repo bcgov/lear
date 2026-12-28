@@ -1393,8 +1393,6 @@ class Report:  # pylint: disable=too-few-public-methods, too-many-lines
         return corp_type.full_desc if corp_type else None
 
     def _format_correction_data(self, filing):
-        current_app.logger.info(f"FORMATTING CORRECTION DATA")
-        current_app.logger.info(f"FILING: {filing}")
         if bool(filing.get("correction", {}).get("commentOnly", False)) or \
            bool(filing.get("header", {}).get("correctionBenStatement", False)):
             return
