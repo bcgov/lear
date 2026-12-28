@@ -20,9 +20,6 @@ from .report import Report
 
 
 def get_pdf(filing, report_type=None, regenerate: bool = False):
-    current_app.logger.info(f"REGENERATING: {regenerate}")
-    current_app.logger.info(f"FILING: {filing}")
-    current_app.logger.info(f"REPORT TYPE: {report_type}")
     """Render a PDF for the supplied filing."""
     try:
         return Report(filing).get_pdf(report_type, regenerate)
