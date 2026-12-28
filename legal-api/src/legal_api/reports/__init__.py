@@ -11,7 +11,7 @@
 """Module to manage the calls and content to the reporting service."""
 from http import HTTPStatus
 
-from flask import current_app, jsonify
+from flask import jsonify
 from flask_babel import _
 
 from legal_api.exceptions import BusinessException
