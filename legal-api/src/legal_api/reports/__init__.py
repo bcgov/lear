@@ -11,7 +11,7 @@
 """Module to manage the calls and content to the reporting service."""
 from http import HTTPStatus
 
-from flask import jsonify
+from flask import current_app, jsonify
 from flask_babel import _
 
 from legal_api.exceptions import BusinessException
@@ -20,6 +20,9 @@ from .report import Report
 
 
 def get_pdf(filing, report_type=None, regenerate: bool = False):
+    current_app.logger.info(f"REGENERATING: {regenerate}")
+    current_app.logger.info(f"FILING: {filing}")
+    current_app.logger.info(f"REPORT TYPE: {report_type}")
     """Render a PDF for the supplied filing."""
     try:
         return Report(filing).get_pdf(report_type, regenerate)
