@@ -833,7 +833,7 @@ test = [
 
 [[package]]
 name = "business-pay"
-version = "1.0.7"
+version = "1.0.8"
 source = { editable = "queue_services/business-pay" }
 dependencies = [
     { name = "business-registry-account" },
