@@ -374,7 +374,7 @@ test = [
 
 [[package]]
 name = "business-bn"
-version = "0.1.10"
+version = "0.1.11"
 source = { editable = "queue_services/business-bn" }
 dependencies = [
     { name = "attrs" },
@@ -459,7 +459,7 @@ test = [
 
 [[package]]
 name = "business-digital-credentials"
-version = "0.2.5"
+version = "0.2.6"
 source = { editable = "queue_services/business-digital-credentials" }
 dependencies = [
     { name = "business-model" },
@@ -528,7 +528,7 @@ test = [
 
 [[package]]
 name = "business-emailer"
-version = "0.1.30"
+version = "0.1.31"
 source = { editable = "queue_services/business-emailer" }
 dependencies = [
     { name = "alembic" },
@@ -695,7 +695,7 @@ test = [
 
 [[package]]
 name = "business-filer"
-version = "3.0.56"
+version = "3.0.57"
 source = { editable = "queue_services/business-filer" }
 dependencies = [
     { name = "business-model" },
@@ -833,7 +833,7 @@ test = [
 
 [[package]]
 name = "business-pay"
-version = "1.0.7"
+version = "1.0.8"
 source = { editable = "queue_services/business-pay" }
 dependencies = [
     { name = "business-registry-account" },
@@ -2872,7 +2872,7 @@ wheels = [
 
 [[package]]
 name = "legal-api"
-version = "3.1.101"
+version = "3.1.102"
 source = { editable = "legal-api" }
 dependencies = [
     { name = "business-model" },
