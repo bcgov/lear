@@ -22,7 +22,7 @@ from http import HTTPStatus
 
 from business_model.models.party_class import PartyClassType
 from legal_api.services.authz import ACCOUNT_IDENTITY, PUBLIC_USER, STAFF_ROLE, SYSTEM_ROLE
-from tests.unit.models import Address, Party, PartyRole, factory_business, factory_party_role
+from tests.unit.models import Address, Party, PartyRole, factory_business, factory_completed_filing, factory_party_role
 from tests.unit.services.utils import create_header
 
 
@@ -463,3 +463,105 @@ def test_get_parties_by_class_type(session, client, jwt, parties_by_class_type_t
     else:
         assert expected_outcome in json['message']
 # end get parties by class type test
+
+
+def test_get_business_parties_with_filing_id(session, client, jwt):
+    """Assert filingId merges filing_party_roles with business party_roles, deduplicates, and respects role filter."""
+    identifier = 'BC7654321'
+    business = factory_business(identifier)
+    filing = factory_completed_filing(business, {'filing': {'header': {'name': 'incorporationApplication'}}})
+
+    # Party 1: active Director (business-scoped) + Incorporator (filing-scoped) -> merged roles on one party
+    dual_party = Party(first_name='Alice', last_name='Both', middle_initial='')
+    dual_party.save()
+    business.party_roles.append(PartyRole(
+        role=PartyRole.RoleTypes.DIRECTOR.value,
+        appointment_date=datetime.datetime(2020, 1, 1),
+        cessation_date=None,
+        party_id=dual_party.id,
+    ))
+    filing.filing_party_roles.append(PartyRole(
+        role=PartyRole.RoleTypes.INCORPORATOR.value,
+        appointment_date=datetime.datetime(2020, 1, 1),
+        cessation_date=None,
+        party_id=dual_party.id,
+    ))
+
+    # Party 2: ceased Director (business-scoped)
+    ceased_party = Party(first_name='Bob', last_name='Ceased', middle_initial='')
+    ceased_party.save()
+    business.party_roles.append(PartyRole(
+        role=PartyRole.RoleTypes.DIRECTOR.value,
+        appointment_date=datetime.datetime(2020, 1, 1),
+        cessation_date=datetime.datetime(2021, 1, 1),
+        party_id=ceased_party.id,
+    ))
+
+    # Party 3: filing-only Incorporator (business_id=None, filing_id=filing.id)
+    incorp_only = Party(first_name='Carol', last_name='Incorp', middle_initial='')
+    incorp_only.save()
+    filing.filing_party_roles.append(PartyRole(
+        role=PartyRole.RoleTypes.INCORPORATOR.value,
+        appointment_date=datetime.datetime(2020, 1, 1),
+        cessation_date=None,
+        party_id=incorp_only.id,
+    ))
+
+    # Party 4: migrated Incorporator with BOTH business_id and filing_id set -> deduplicated
+    migrated_incorp = Party(first_name='Dan', last_name='Migrated', middle_initial='')
+    migrated_incorp.save()
+    migrated_role = PartyRole(
+        role=PartyRole.RoleTypes.INCORPORATOR.value,
+        appointment_date=datetime.datetime(2020, 1, 1),
+        cessation_date=None,
+        party_id=migrated_incorp.id,
+        business_id=business.id,
+        filing_id=filing.id,
+    )
+    session.add(migrated_role)
+    business.save()
+    filing.save()
+
+    headers = create_header(jwt, [STAFF_ROLE], identifier)
+
+    # Without filingId: filing-only incorporator is excluded (backwards compatible)
+    rv = client.get(f'/api/v2/businesses/{identifier}/parties?all=true', headers=headers)
+    assert rv.status_code == HTTPStatus.OK
+    ids_without_filing = {p['officer']['id'] for p in rv.json['parties']}
+    assert incorp_only.id not in ids_without_filing
+    assert {dual_party.id, ceased_party.id, migrated_incorp.id} == ids_without_filing
+
+    # With all=true&filingId=<id>: includes business (active + ceased) AND filing-scoped roles, deduplicated
+    rv = client.get(f'/api/v2/businesses/{identifier}/parties?all=true&filingId={filing.id}', headers=headers)
+    assert rv.status_code == HTTPStatus.OK
+    parties_by_id = {p['officer']['id']: p for p in rv.json['parties']}
+    assert set(parties_by_id.keys()) == {dual_party.id, ceased_party.id, incorp_only.id, migrated_incorp.id}
+    assert {r['roleType'] for r in parties_by_id[dual_party.id]['roles']} == {'Director', 'Incorporator'}
+    assert len(parties_by_id[migrated_incorp.id]['roles']) == 1
+
+    # With role=incorporator&filingId=<id>: returns only incorporators
+    rv = client.get(
+        f'/api/v2/businesses/{identifier}/parties?all=true&filingId={filing.id}&role=incorporator',
+        headers=headers,
+    )
+    assert rv.status_code == HTTPStatus.OK
+    assert {p['officer']['id'] for p in rv.json['parties']} == {dual_party.id, incorp_only.id, migrated_incorp.id}
+
+
+def test_get_business_parties_invalid_or_mismatched_filing_id(session, client, jwt):
+    """Assert nonexistent or other-business filingId returns 404."""
+    identifier_a = 'BC1111111'
+    identifier_b = 'BC2222222'
+    factory_business(identifier_a)
+    business_b = factory_business(identifier_b)
+    other_filing = factory_completed_filing(business_b, {'filing': {'header': {'name': 'incorporationApplication'}}})
+
+    headers = create_header(jwt, [STAFF_ROLE], identifier_a)
+
+    # Nonexistent filingId
+    rv = client.get(f'/api/v2/businesses/{identifier_a}/parties?all=true&filingId=999999', headers=headers)
+    assert rv.status_code == HTTPStatus.NOT_FOUND
+
+    # Filing belonging to a different business
+    rv = client.get(f'/api/v2/businesses/{identifier_a}/parties?all=true&filingId={other_filing.id}', headers=headers)
+    assert rv.status_code == HTTPStatus.NOT_FOUND

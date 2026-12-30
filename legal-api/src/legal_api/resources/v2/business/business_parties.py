@@ -18,7 +18,7 @@ from http import HTTPStatus
 from flask import jsonify, request
 from flask_cors import cross_origin
 
-from business_model.models import Business, PartyRole
+from business_model.models import Business, Filing, PartyRole
 from business_model.models.party_class import PartyClassType
 from legal_api.services import authorized
 from legal_api.utils.auth import jwt
@@ -69,7 +69,18 @@ def get_parties(identifier, party_id=None):  # noqa: PLR0912
                 end_date
             )
         else:
-            party_roles = PartyRole.get_party_roles(business.id, end_date, request.args.get("role"))
+            role = request.args.get("role")
+            party_roles = PartyRole.get_party_roles(business.id, end_date, role)
+
+            if filing_id := request.args.get("filingId", type=int):
+                filing = Filing.find_by_id(filing_id)
+                if not filing or filing.business_id != business.id:
+                    return jsonify({"message": f"Filing {filing_id} not found for {identifier}."}), HTTPStatus.NOT_FOUND
+
+                filing_end_date = end_date or datetime.now(UTC).date()
+                filing_party_roles = PartyRole.get_party_roles_by_filing(filing_id, filing_end_date, role)
+                existing_role_ids = {pr.id for pr in party_roles}
+                party_roles.extend(pr for pr in filing_party_roles if pr.id not in existing_role_ids)
 
     party_role_dict = {}
     party_list = []
