@@ -57,6 +57,20 @@ from legal_api.utils.formatting import float_to_str
 
 OUTPUT_DATE_FORMAT: Final = "%B %-d, %Y"
 
+CORRECTION_ROLE_TITLES: Final[dict[PartyRole.RoleTypes, str]] = {
+    PartyRole.RoleTypes.DIRECTOR: "Directors",
+    PartyRole.RoleTypes.LIQUIDATOR: "Liquidators",
+    PartyRole.RoleTypes.RECEIVER: "Receivers",
+    PartyRole.RoleTypes.INCORPORATOR: "Incorporators",
+}
+
+CORRECTION_FILING_ROLES: Final[dict[tuple[str, str | None], list[PartyRole.RoleTypes]]] = {
+    ("incorporationApplication", None): [PartyRole.RoleTypes.DIRECTOR],
+    ("changeOfDirectors", None): [PartyRole.RoleTypes.DIRECTOR],
+    ("amalgamationApplication", "regular"): [PartyRole.RoleTypes.DIRECTOR],
+    ("continuationIn", None): [PartyRole.RoleTypes.DIRECTOR],
+}
+
 
 class Report:  # pylint: disable=too-few-public-methods, too-many-lines
     # TODO review pylint warning and alter as required
@@ -242,7 +256,7 @@ class Report:  # pylint: disable=too-few-public-methods, too-many-lines
             "correction/businessDetails",
             "correction/addresses",
             "correction/associateType",
-            "correction/directors",
+            "correction/relationships",
             "correction/courtOrders",
             "correction/custodianOfRecords",
             "correction/legalNameChange",
@@ -1393,6 +1407,16 @@ class Report:  # pylint: disable=too-few-public-methods, too-many-lines
             self._format_name_translations_data(filing, prev_completed_filing)
             self._format_office_data(filing, prev_completed_filing)
             self._format_party_data(filing, prev_completed_filing)
+            corrected_filing_id = filing.get("correction", {}).get("correctedFilingId")
+            corrected_filing = Filing.find_by_id(corrected_filing_id) if corrected_filing_id else None
+            corrected_filing_type = (
+                corrected_filing.filing_type
+                if corrected_filing
+                else filing.get("correction", {}).get("correctedFilingType")
+            )
+            corrected_filing_sub_type = corrected_filing.filing_sub_type if corrected_filing else None
+            correction_roles = self._get_correction_roles(corrected_filing_type, corrected_filing_sub_type)
+            self._format_correction_relationships_data(filing, prev_completed_filing, correction_roles)
             self._format_share_class_data(filing, prev_completed_filing)
             self._format_resolution_data(filing)
             self._format_court_order_data(filing, prev_completed_filing)
@@ -1499,6 +1523,192 @@ class Report:  # pylint: disable=too-few-public-methods, too-many-lines
                 prev_completed_filing, self._business.id, True)
             parties_deleted = [p for p in existing_party_json if p["officer"]["id"] not in parties_to_edit]
             filing["ceasedParties"] = parties_deleted
+
+    @staticmethod
+    def _map_party_to_relationship(party: dict) -> dict:
+        """Map a legacy party dict into the relationship schema."""
+        officer = party.get("officer", {})
+        return {
+            "entity": {
+                "identifier": officer.get("id"),
+                "givenName": officer.get("firstName"),
+                "middleInitial": officer.get("middleInitial") or officer.get("middleName"),
+                "familyName": officer.get("lastName"),
+                "businessName": officer.get("organizationName"),
+                "email": officer.get("email", ""),
+            },
+            "deliveryAddress": party.get("deliveryAddress"),
+            "mailingAddress": party.get("mailingAddress"),
+            "roles": party.get("roles", []),
+        }
+
+    @staticmethod
+    def _get_correction_roles(
+        corrected_filing_type: str | None,
+        corrected_filing_sub_type: str | None = None,
+    ) -> list[PartyRole.RoleTypes]:
+        """Return the party roles to format for a given corrected filing type and sub-type."""
+        if not corrected_filing_type:
+            return []
+        return (
+            CORRECTION_FILING_ROLES.get((corrected_filing_type, corrected_filing_sub_type))
+            or CORRECTION_FILING_ROLES.get((corrected_filing_type, None))
+            or []
+        )
+
+    @staticmethod
+    def _has_relationship_name_change(prev_party_json: dict, relationship: dict) -> bool:
+        """Check if a person or organization relationship's name changed compared to the previous party revision."""
+        prev_officer = prev_party_json.get("officer", {})
+        entity = relationship.get("entity", {})
+        is_org = bool(entity.get("businessName"))
+        prev_is_org = prev_officer.get("partyType") == "organization"
+        if is_org != prev_is_org:
+            return True
+        if is_org:
+            return (prev_officer.get("organizationName") or "").upper() != (entity.get("businessName") or "").upper()
+        prev_middle = prev_officer.get("middleName", prev_officer.get("middleInitial")) or ""
+        curr_middle = entity.get("middleInitial") or ""
+        return (
+            (prev_officer.get("firstName") or "").upper() != (entity.get("givenName") or "").upper()
+            or prev_middle.upper() != curr_middle.upper()
+            or (prev_officer.get("lastName") or "").upper() != (entity.get("familyName") or "").upper()
+        )
+
+    def _annotate_correction_relationship(
+        self,
+        rel: dict,
+        prev_completed_filing: Filing | None,
+        prev_active_ids: set[str],
+    ):
+        """Annotate a relationship with added, ceased, nameChanged, and address diff flags."""
+        if not prev_completed_filing:
+            return
+
+        try:
+            rel_id = int(rel.get("entity", {}).get("identifier", ""))
+        except (ValueError, TypeError):
+            rel["added"] = True
+            return
+
+        prev_party = VersionedBusinessDetailsService.get_party_revision(prev_completed_filing, rel_id)
+        if not prev_party:
+            rel["added"] = True
+            return
+
+        prev_party_json = VersionedBusinessDetailsService.party_revision_json(
+            prev_completed_filing.transaction_id, prev_party, True
+        )
+
+        if rel.get("cessationDate") and str(rel_id) in prev_active_ids:
+            rel["ceased"] = True
+
+        if self._has_relationship_name_change(prev_party_json, rel):
+            rel["nameChanged"] = True
+            rel["previousName"] = self._get_party_name(prev_party_json).strip()
+
+        mailing_address = rel.get("mailingAddress")
+        mailing_changed = (
+            self._compare_address(mailing_address, prev_party_json.get("mailingAddress"))
+            if mailing_address else False
+        )
+
+        delivery_address = rel.get("deliveryAddress")
+        delivery_changed = False
+        if delivery_address:
+            changed = self._compare_address(delivery_address, prev_party_json.get("deliveryAddress"))
+            same_as_mail = (
+                self._delivery_same_as_mailing(delivery_address, mailing_address)
+                if mailing_address else False
+            )
+            delivery_changed = changed and not same_as_mail
+
+        if mailing_address:
+            mailing_address["changed"] = mailing_changed
+        if delivery_address:
+            delivery_address["changed"] = delivery_changed
+
+    @staticmethod
+    def _relationship_sort_key(rel: dict) -> str:
+        """Return the case-insensitive sort key for a relationship (organization name or family name)."""
+        entity = rel.get("entity", {})
+        return (entity.get("businessName") or entity.get("familyName") or "").lower()
+
+    def _format_correction_relationships_data(
+        self,
+        filing: dict,
+        prev_completed_filing: Filing | None,
+        roles: list[PartyRole.RoleTypes],
+    ):
+        """Format all current and ceased relationships for matching roles in correction reports."""
+        if not roles:
+            return
+
+        correction = filing.get("correction", {})
+        submitted_relationships = list(correction.get("relationships") or [])
+        if legacy_parties := correction.get("parties"):
+            submitted_relationships.extend(self._map_party_to_relationship(party) for party in legacy_parties)
+
+        submitted_role_values = {
+            role.get("roleType", "").lower().replace(" ", "_")
+            for rel in submitted_relationships
+            for role in rel.get("roles", [])
+        }
+        matched_roles = [role_type for role_type in roles if role_type.value in submitted_role_values]
+        if not matched_roles:
+            return
+
+        if "effective_date" not in filing:
+            self._set_dates(filing)
+
+        prev_active_roles = (
+            VersionedBusinessDetailsService.get_party_roles_at_transaction(
+                prev_completed_filing.transaction_id,
+                self._business.id,
+            )
+            if prev_completed_filing
+            else []
+        )
+
+        filing["relationships"] = {}
+        for role_type in matched_roles:
+            db_roles = PartyRole.get_party_roles(
+                self._business.id,
+                end_date=None,
+                role=role_type.value,
+            )
+            all_items = self._map_party_roles_to_relationships_json(db_roles)
+            prev_active_ids = {
+                str(p["id"])
+                for p in prev_active_roles
+                if p.get("role") == role_type.value and p.get("id") is not None
+            }
+
+            for rel in all_items:
+                self._annotate_correction_relationship(rel, prev_completed_filing, prev_active_ids)
+
+            current_items = sorted(
+                [rel for rel in all_items if not rel.get("cessationDate")],
+                key=self._relationship_sort_key,
+            )
+            ceased_items = sorted(
+                [rel for rel in all_items if rel.get("cessationDate")],
+                key=self._relationship_sort_key,
+            )
+
+            role_label = CORRECTION_ROLE_TITLES.get(
+                role_type, f"{role_type.value.replace('_', ' ').title()}s"
+            )
+            filing["relationships"][role_type.value] = {
+                "current": {
+                    "title": f"Current {role_label} as of {filing['effective_date']}",
+                    "items": current_items,
+                },
+                "ceased": {
+                    "title": f"Ceased {role_label} as of {filing['effective_date']}",
+                    "items": ceased_items,
+                },
+            }
 
     def _format_resolution_dates(self, resolution_dates: list[str | dict]) -> list[dict]:
         formatted_dates = []

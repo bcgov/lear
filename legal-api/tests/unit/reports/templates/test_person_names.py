@@ -53,8 +53,27 @@ PARTS = {
     "/template-parts/directors.html": lambda p: {
         "listOfDirectors": {"directorsAppointed": p, "directorsCeased": p, "directors": p}},
     "/template-parts/common/directors.html": lambda p: {"parties": _people("Director")},
-    "/template-parts/correction/directors.html": lambda p: {
-        "parties": _people("Director"), "partyChange": True, "effective_date": "January 1, 2026"},
+    "/template-parts/correction/relationships.html": lambda p: {
+        "relationships": {
+            "director": {
+                "current": {
+                    "title": "Current Directors as of January 1, 2026",
+                    "items": [
+                        {
+                            "entity": {
+                                "familyName": person["officer"]["lastName"],
+                                "givenName": person["officer"]["firstName"],
+                                "middleInitial": person["officer"]["middleInitial"],
+                            },
+                            "mailingAddress": person["mailingAddress"],
+                            "deliveryAddress": person["deliveryAddress"],
+                        }
+                        for person in _people("Director")
+                    ],
+                }
+            }
+        }
+    },
     "/template-parts/notice-of-articles/directors.html": lambda p: {"parties": p, "reportType": "noticeOfArticles"},
     "/template-parts/notice-of-articles/officers.html": lambda p: {"officers": _people("President")},
     "/template-parts/business-summary/parties.html": lambda p: {"parties": _people("Partner")},

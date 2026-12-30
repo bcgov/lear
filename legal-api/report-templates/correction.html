@@ -39,20 +39,8 @@
          
          [[correction/addresses.html]]
 
-         {% if parties %}
-            {% set dir_found = namespace(value=false) %}
-
-            {% for party in parties %}
-               {% for party_role in party.roles %}
-                  {% if party_role.roleType in ['Director'] %}
-                     {% set dir_found.value = true %}
-                  {% endif %}
-               {% endfor %}        
-            {% endfor %}         
-
-            {% if dir_found.value %}
-               [[correction/directors.html]]
-            {% endif %}
+         {% if relationships %}
+            [[correction/relationships.html]]
          {% endif %}
 
          {% if shareClasses and (shareClassesChange or newShareClasses or ceasedShareClasses) %}

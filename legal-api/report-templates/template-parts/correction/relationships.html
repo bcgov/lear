@@ -1,0 +1,94 @@
+{% if relationships %}
+  {% for role_sections in relationships.values() %}
+    {% for section in role_sections.values() %}
+      <div class="no-page-break">
+        <div class="section-title mt-4">
+          <span>{{ section.title }}</span>
+        </div>
+        <table class="section-data section-data-table mt-4" role="presentation">
+          {% for rel in section["items"] %}
+            <tr class="no-page-break">
+              <td class="col-33">
+                <div class="section-sub-title">
+                  {% if rel.entity.businessName %}
+                    <span class="upper-text">{{ rel.entity.businessName }}</span>
+                  {% else %}
+                    <span class="upper-text">{{ rel.entity.familyName }}</span>
+                    {%- if rel.entity.givenName or rel.entity.middleInitial %},{% endif %}
+                    {% if rel.entity.givenName %}
+                      <span class="upper-text">{{ rel.entity.givenName }}</span>
+                    {% endif %}
+                    {% if rel.entity.middleInitial %}
+                      <span class="upper-text">{{ rel.entity.middleInitial }}</span>
+                    {% endif %}
+                  {% endif %}
+                </div>
+                {% if rel.added %}
+                  <div class="mt-2 section-sub-title">{{ labelAdded() }}</div>
+                {% endif %}
+                {% if rel.ceased %}
+                  <div class="mt-2 section-sub-title">{{ labelCeased() }}</div>
+                {% endif %}
+                {% if rel.nameChanged %}
+                  {% if rel.previousName is defined and rel.previousName %}
+                    <div class="director-former-name">
+                      (Formerly {{ rel.previousName }})
+                    </div>
+                  {% endif %}
+                  <div class="mt-1 section-sub-title">{{ labelCorrected() }}</div>
+                {% endif %}
+              </td>
+              <td class="col-33">
+                <div class="section-sub-title">
+                  Mailing Address
+                  {% if rel.mailingAddress is defined and rel.mailingAddress and rel.mailingAddress.changed %}
+                    <span>{{ labelCorrected() }}</span>
+                  {% endif %}
+                </div>
+                {% if rel.mailingAddress is defined and rel.mailingAddress %}
+                  <div class="pt-2">{{ rel.mailingAddress.streetAddress }}</div>
+                  <div>{{ rel.mailingAddress.streetAddressAdditional }}</div>
+                  <div>
+                    {{ rel.mailingAddress.addressCity }}
+                    {{ rel.mailingAddress.addressRegion }}
+                    &nbsp;{{ rel.mailingAddress.postalCode }}
+                  </div>
+                  <div>{{ rel.mailingAddress.addressCountry }}</div>
+                  <div class="delivery-instructions pt-1">{{ rel.mailingAddress.deliveryInstructions }}</div>
+                {% else %}
+                  <div class="pt-2">None.</div>
+                {% endif %}
+              </td>
+              <td class="col-33">
+                <div class="section-sub-title">
+                  Delivery Address
+                  {% if rel.deliveryAddress is defined and rel.deliveryAddress and rel.deliveryAddress.changed %}
+                    <span>{{ labelCorrected() }}</span>
+                  {% endif %}
+                </div>
+                {% if rel.deliveryAddress is defined and rel.deliveryAddress %}
+                  <div class="pt-2">{{ rel.deliveryAddress.streetAddress }}</div>
+                  <div>{{ rel.deliveryAddress.streetAddressAdditional }}</div>
+                  <div>
+                    {{ rel.deliveryAddress.addressCity }}
+                    {{ rel.deliveryAddress.addressRegion }}
+                    &nbsp;{{ rel.deliveryAddress.postalCode }}
+                  </div>
+                  <div>{{ rel.deliveryAddress.addressCountry }}</div>
+                  <div class="delivery-instructions pt-1">{{ rel.deliveryAddress.deliveryInstructions }}</div>
+                {% else %}
+                  <div class="pt-2">None.</div>
+                {% endif %}
+              </td>
+            </tr>
+          {% else %}
+            <tr class="no-page-break">
+              <td>None.</td>
+            </tr>
+          {% endfor %}
+        </table>
+        <div class="separator mt-4"></div>
+      </div>
+    {% endfor %}
+  {% endfor %}
+{% endif %}

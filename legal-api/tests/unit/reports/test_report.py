@@ -2151,3 +2151,375 @@ def test_party_email_changed(prev_party_json, party, expected):
             assert party.get("emailChanged")
         else:
             assert "emailChanged" not in party
+
+
+def _create_party_role(
+    session,
+    business,
+    first_name='',
+    last_name='',
+    organization_name='',
+    party_type='person',
+    role_type=PartyRole.RoleTypes.DIRECTOR,
+    mailing_street='123 Main St',
+    delivery_street='123 Main St',
+    cessation_date=None,
+):
+    role = factory_party_role(
+        delivery_address=factory_address(delivery_street, 'delivery'),
+        mailing_address=factory_address(mailing_street, 'mailing'),
+        appointment_date=datetime(2024, 1, 1, 10, 0, 0),
+        cessation_date=cessation_date,
+        officer={
+            'firstName': first_name,
+            'lastName': last_name,
+            'middleInitial': '',
+            'partyType': party_type,
+            'organizationName': organization_name,
+        },
+        role_type=role_type,
+    )
+    role.business_id = business.id
+    session.add(role)
+    session.commit()
+    return role
+
+
+@pytest.mark.parametrize(
+    'filing_type, filing_sub_type, expected_roles',
+    [
+        ('incorporationApplication', None, [PartyRole.RoleTypes.DIRECTOR]),
+        ('changeOfDirectors', None, [PartyRole.RoleTypes.DIRECTOR]),
+        ('amalgamationApplication', 'regular', [PartyRole.RoleTypes.DIRECTOR]),
+        ('amalgamationApplication', 'horizontal', []),
+        ('amalgamationApplication', 'vertical', []),
+        ('amalgamationApplication', None, []),
+        ('continuationIn', None, [PartyRole.RoleTypes.DIRECTOR]),
+        ('alteration', None, []),
+        ('dissolution', 'voluntary', []),
+        (None, None, []),
+    ],
+)
+def test_get_correction_roles(filing_type, filing_sub_type, expected_roles):
+    """Assert _get_correction_roles maps corrected filing types and defaults to empty list."""
+    assert Report._get_correction_roles(filing_type, filing_sub_type) == expected_roles
+
+
+def test_format_correction_relationships_data(session, mocker):
+    """Assert _format_correction_relationships_data pulls all current/ceased directors and applies status flags."""
+    business = factory_business(identifier='BC1234567', entity_type='BC')
+
+    # Current directors: Wong (unchanged), Donavon (address changed, delivery == mailing), Added (new)
+    wong = _create_party_role(session, business, 'Charlotte', 'Wong', mailing_street='18732 Smithe St', delivery_street='18732 Smithe St')
+    donavon = _create_party_role(session, business, 'Claudia', 'Donavon', mailing_street='Bc-435 North Rd', delivery_street='Bc-435 North Rd')
+    _create_party_role(session, business, 'Alice', 'Adams', mailing_street='100 New St', delivery_street='100 New St')
+
+    # Ceased directors: Darkmoore (already ceased, renamed), NewlyCeased (was active, now ceased)
+    darkmoore = _create_party_role(
+        session,
+        business,
+        'Ryan',
+        'Darkmoore',
+        mailing_street='18732 Smithe St',
+        delivery_street='18732 Smithe St',
+        cessation_date=datetime(2025, 1, 1, 10, 0, 0),
+    )
+    newly_ceased = _create_party_role(
+        session,
+        business,
+        'Lars',
+        'Von',
+        mailing_street='Bc-435 North Rd',
+        delivery_street='Bc-435 North Rd',
+        cessation_date=datetime(2026, 1, 2, 10, 0, 0),
+    )
+
+    prev_filing = factory_completed_filing(business, {'filing': {'header': {'name': 'annualReport'}}}, filing_date=datetime(2025, 6, 1))
+    correction_json = {
+        'filing': {
+            'header': {'name': 'correction', 'date': '2026-01-02'},
+            'business': {'identifier': business.identifier, 'legalType': 'BC'},
+            'correction': {
+                'correctedFilingId': prev_filing.id,
+                'correctedFilingType': 'changeOfDirectors',
+                'comment': 'Correct directors',
+                'relationships': [
+                    {
+                        'entity': {'identifier': str(donavon.party.id), 'givenName': 'Claudia', 'familyName': 'Donavon'},
+                        'roles': [{'roleType': 'Director'}],
+                    }
+                ],
+            },
+        }
+    }
+    correction_filing = factory_completed_filing(business, correction_json, filing_date=datetime(2026, 1, 2))
+
+    prev_revisions = {
+        wong.party.id: {
+            'officer': {'id': str(wong.party.id), 'firstName': 'Charlotte', 'lastName': 'Wong', 'partyType': 'person'},
+            'mailingAddress': {'streetAddress': '18732 Smithe St', 'addressCity': 'Test City', 'addressRegion': 'BC', 'postalCode': 'T3S3T3', 'addressCountry': 'CA'},
+            'deliveryAddress': {'streetAddress': '18732 Smithe St', 'addressCity': 'Test City', 'addressRegion': 'BC', 'postalCode': 'T3S3T3', 'addressCountry': 'CA'},
+        },
+        donavon.party.id: {
+            'officer': {'id': str(donavon.party.id), 'firstName': 'Claudia', 'lastName': 'Donavon', 'partyType': 'person'},
+            'mailingAddress': {'streetAddress': 'Old Rd', 'addressCity': 'Test City', 'addressRegion': 'BC', 'postalCode': 'T3S3T3', 'addressCountry': 'CA'},
+            'deliveryAddress': {'streetAddress': 'Old Rd', 'addressCity': 'Test City', 'addressRegion': 'BC', 'postalCode': 'T3S3T3', 'addressCountry': 'CA'},
+        },
+        darkmoore.party.id: {
+            'officer': {'id': str(darkmoore.party.id), 'firstName': 'Ryan', 'lastName': 'Darkmore', 'partyType': 'person'},
+            'mailingAddress': {'streetAddress': '18732 Smithe St', 'addressCity': 'Test City', 'addressRegion': 'BC', 'postalCode': 'T3S3T3', 'addressCountry': 'CA'},
+            'deliveryAddress': {'streetAddress': '18732 Smithe St', 'addressCity': 'Test City', 'addressRegion': 'BC', 'postalCode': 'T3S3T3', 'addressCountry': 'CA'},
+        },
+        newly_ceased.party.id: {
+            'officer': {'id': str(newly_ceased.party.id), 'firstName': 'Lars', 'lastName': 'Von', 'partyType': 'person'},
+            'mailingAddress': {'streetAddress': 'Bc-435 North Rd', 'addressCity': 'Test City', 'addressRegion': 'BC', 'postalCode': 'T3S3T3', 'addressCountry': 'CA'},
+            'deliveryAddress': {'streetAddress': 'Bc-435 North Rd', 'addressCity': 'Test City', 'addressRegion': 'BC', 'postalCode': 'T3S3T3', 'addressCountry': 'CA'},
+        },
+    }
+
+    mocker.patch(
+        'legal_api.services.VersionedBusinessDetailsService.get_party_roles_at_transaction',
+        return_value=[
+            {'id': str(wong.party.id), 'role': 'director'},
+            {'id': str(donavon.party.id), 'role': 'director'},
+            {'id': str(newly_ceased.party.id), 'role': 'director'},
+        ],
+    )
+    mocker.patch(
+        'legal_api.services.VersionedBusinessDetailsService.get_party_revision',
+        side_effect=lambda _filing, party_id: party_id if party_id in prev_revisions else None,
+    )
+    mocker.patch(
+        'legal_api.services.VersionedBusinessDetailsService.party_revision_json',
+        side_effect=lambda _tx_id, party_id, _flag: prev_revisions[party_id],
+    )
+
+    report = Report(correction_filing)
+    report._business = business
+    filing_data = copy.deepcopy(correction_json['filing'])
+    report._format_correction_relationships_data(filing_data, prev_filing, [PartyRole.RoleTypes.DIRECTOR])
+
+    director_rels = filing_data['relationships']['director']
+    assert director_rels['current']['title'].startswith('Current Directors as of ')
+    assert director_rels['ceased']['title'].startswith('Ceased Directors as of ')
+
+    # Sorted alphabetically by familyName
+    assert [r['entity']['familyName'] for r in director_rels['current']['items']] == ['Adams', 'Donavon', 'Wong']
+    assert [r['entity']['familyName'] for r in director_rels['ceased']['items']] == ['Darkmoore', 'Von']
+
+    adams_rel, donavon_rel, wong_rel = director_rels['current']['items']
+    assert adams_rel.get('added') is True
+    assert donavon_rel['mailingAddress']['changed'] is True
+    assert donavon_rel['deliveryAddress']['changed'] is False  # suppressed when identical to mailing
+    assert wong_rel.get('added') is None
+    assert wong_rel['mailingAddress']['changed'] is False
+
+    darkmoore_rel, von_rel = director_rels['ceased']['items']
+    assert darkmoore_rel.get('ceased') is None  # already ceased before this correction
+    assert darkmoore_rel.get('nameChanged') is True
+    assert darkmoore_rel.get('previousName') == 'Darkmore, Ryan'
+    assert von_rel.get('ceased') is True  # newly ceased in this correction
+
+
+def test_format_correction_relationships_legacy_parties_and_empty_ceased(session, mocker):
+    """Assert legacy correction.parties maps to relationships and empty ceased section is kept."""
+    business = factory_business(identifier='BC7654321', entity_type='BC')
+    director = _create_party_role(session, business, 'Jane', 'Doe')
+
+    prev_filing = factory_completed_filing(business, {'filing': {'header': {'name': 'annualReport'}}}, filing_date=datetime(2025, 6, 1))
+    correction_json = {
+        'filing': {
+            'header': {'name': 'correction', 'date': '2026-01-02'},
+            'business': {'identifier': business.identifier, 'legalType': 'BC'},
+            'correction': {
+                'correctedFilingId': prev_filing.id,
+                'correctedFilingType': 'changeOfDirectors',
+                'comment': 'Legacy party correction',
+                'parties': [
+                    {
+                        'officer': {'id': str(director.party.id), 'firstName': 'Jane', 'lastName': 'Doe', 'partyType': 'person'},
+                        'roles': [{'roleType': 'Director'}],
+                    }
+                ],
+            },
+        }
+    }
+    correction_filing = factory_completed_filing(business, correction_json, filing_date=datetime(2026, 1, 2))
+
+    mocker.patch('legal_api.services.VersionedBusinessDetailsService.get_party_roles_at_transaction', return_value=[])
+    mocker.patch('legal_api.services.VersionedBusinessDetailsService.get_party_revision', return_value=None)
+
+    report = Report(correction_filing)
+    report._business = business
+    filing_data = copy.deepcopy(correction_json['filing'])
+    report._format_correction_relationships_data(filing_data, prev_filing, [PartyRole.RoleTypes.DIRECTOR])
+
+    assert len(filing_data['relationships']['director']['current']['items']) == 1
+    assert filing_data['relationships']['director']['ceased']['items'] == []
+
+
+def test_format_correction_relationships_multi_role_and_organization(session, mocker):
+    """Assert multiple roles format independently and organization name changes are detected."""
+    business = factory_business(identifier='BC8888888', entity_type='BC')
+    director = _create_party_role(session, business, 'Jane', 'Doe', role_type=PartyRole.RoleTypes.DIRECTOR)
+    liquidator = _create_party_role(
+        session,
+        business,
+        organization_name='New Liquidator Corp',
+        party_type='organization',
+        role_type=PartyRole.RoleTypes.LIQUIDATOR,
+    )
+
+    prev_filing = factory_completed_filing(business, {'filing': {'header': {'name': 'annualReport'}}}, filing_date=datetime(2025, 6, 1))
+    correction_json = {
+        'filing': {
+            'header': {'name': 'correction', 'date': '2026-01-02'},
+            'business': {'identifier': business.identifier, 'legalType': 'BC'},
+            'correction': {
+                'correctedFilingId': prev_filing.id,
+                'correctedFilingType': 'changeOfLiquidators',
+                'comment': 'Multi-role correction',
+                'relationships': [
+                    {'entity': {'identifier': str(director.party.id)}, 'roles': [{'roleType': 'Director'}]},
+                    {'entity': {'identifier': str(liquidator.party.id)}, 'roles': [{'roleType': 'Liquidator'}]},
+                ],
+            },
+        }
+    }
+    correction_filing = factory_completed_filing(business, correction_json, filing_date=datetime(2026, 1, 2))
+
+    prev_revisions = {
+        director.party.id: {
+            'officer': {'id': str(director.party.id), 'firstName': 'Jane', 'lastName': 'Doe', 'partyType': 'person'},
+            'mailingAddress': {'streetAddress': '123 Main St', 'addressCity': 'Test City', 'addressRegion': 'BC', 'postalCode': 'T3S3T3', 'addressCountry': 'CA'},
+            'deliveryAddress': {'streetAddress': '123 Main St', 'addressCity': 'Test City', 'addressRegion': 'BC', 'postalCode': 'T3S3T3', 'addressCountry': 'CA'},
+        },
+        liquidator.party.id: {
+            'officer': {'id': str(liquidator.party.id), 'organizationName': 'Old Liquidator Corp', 'partyType': 'organization'},
+            'mailingAddress': {'streetAddress': '123 Main St', 'addressCity': 'Test City', 'addressRegion': 'BC', 'postalCode': 'T3S3T3', 'addressCountry': 'CA'},
+            'deliveryAddress': {'streetAddress': '123 Main St', 'addressCity': 'Test City', 'addressRegion': 'BC', 'postalCode': 'T3S3T3', 'addressCountry': 'CA'},
+        },
+    }
+
+    mocker.patch(
+        'legal_api.services.VersionedBusinessDetailsService.get_party_roles_at_transaction',
+        return_value=[
+            {'id': str(director.party.id), 'role': 'director'},
+            {'id': str(liquidator.party.id), 'role': 'liquidator'},
+        ],
+    )
+    mocker.patch(
+        'legal_api.services.VersionedBusinessDetailsService.get_party_revision',
+        side_effect=lambda _filing, party_id: party_id if party_id in prev_revisions else None,
+    )
+    mocker.patch(
+        'legal_api.services.VersionedBusinessDetailsService.party_revision_json',
+        side_effect=lambda _tx_id, party_id, _flag: prev_revisions[party_id],
+    )
+
+    report = Report(correction_filing)
+    report._business = business
+    filing_data = copy.deepcopy(correction_json['filing'])
+    report._format_correction_relationships_data(
+        filing_data, prev_filing, [PartyRole.RoleTypes.DIRECTOR, PartyRole.RoleTypes.LIQUIDATOR]
+    )
+
+    assert 'director' in filing_data['relationships']
+    assert 'liquidator' in filing_data['relationships']
+    liq_item = filing_data['relationships']['liquidator']['current']['items'][0]
+    assert liq_item['entity']['businessName'] == 'New Liquidator Corp'
+    assert liq_item.get('nameChanged') is True
+    assert liq_item.get('previousName') == 'Old Liquidator Corp'
+
+
+def test_format_correction_relationships_skips_unmatched_roles(session):
+    """Assert corrections without matching roles (or empty roles list) do not set filing['relationships']."""
+    business = factory_business(identifier='BC9999999', entity_type='BC')
+    prev_filing = factory_completed_filing(
+        business,
+        {'filing': {'header': {'name': 'dissolution'}, 'dissolution': {'dissolutionType': 'voluntary'}}},
+        filing_date=datetime(2025, 6, 1),
+    )
+    correction_json = {
+        'filing': {
+            'header': {'name': 'correction', 'date': '2026-01-02'},
+            'business': {'identifier': business.identifier, 'legalType': 'BC'},
+            'correction': {
+                'correctedFilingId': prev_filing.id,
+                'correctedFilingType': 'dissolution',
+                'comment': 'Custodian correction',
+                'relationships': [
+                    {
+                        'entity': {'givenName': 'Cust', 'familyName': 'Odian'},
+                        'roles': [{'roleType': 'Custodian'}],
+                    }
+                ],
+            },
+        }
+    }
+    correction_filing = factory_completed_filing(business, correction_json, filing_date=datetime(2026, 1, 2))
+
+    report = Report(correction_filing)
+    report._business = business
+    filing_data = copy.deepcopy(correction_json['filing'])
+    report._format_correction_relationships_data(filing_data, prev_filing, [PartyRole.RoleTypes.DIRECTOR])
+
+    assert 'relationships' not in filing_data
+
+
+@pytest.mark.parametrize(
+    'party, expected_entity',
+    [
+        (
+            {
+                'officer': {
+                    'id': '42',
+                    'firstName': 'Jane',
+                    'middleName': 'Marie',
+                    'lastName': 'Doe',
+                    'partyType': 'person',
+                    'email': 'jane@example.com',
+                },
+                'mailingAddress': {'streetAddress': '123 Main St'},
+                'deliveryAddress': {'streetAddress': '456 Oak Ave'},
+                'roles': [{'roleType': 'Director', 'appointmentDate': '2024-01-01'}],
+            },
+            {
+                'identifier': '42',
+                'givenName': 'Jane',
+                'middleInitial': 'Marie',
+                'familyName': 'Doe',
+                'businessName': None,
+                'email': 'jane@example.com',
+            },
+        ),
+        (
+            {
+                'officer': {
+                    'id': '99',
+                    'organizationName': 'ACME CORP',
+                    'partyType': 'organization',
+                },
+                'mailingAddress': {'streetAddress': '100 Corp Way'},
+                'deliveryAddress': {'streetAddress': '100 Corp Way'},
+                'roles': [{'roleType': 'Liquidator'}],
+            },
+            {
+                'identifier': '99',
+                'givenName': None,
+                'middleInitial': None,
+                'familyName': None,
+                'businessName': 'ACME CORP',
+                'email': '',
+            },
+        ),
+    ],
+)
+def test_map_party_to_relationship(party, expected_entity):
+    """Assert legacy party schema maps cleanly into the relationship schema shape."""
+    result = Report._map_party_to_relationship(party)
+
+    assert result['entity'] == expected_entity
+    assert result['mailingAddress'] == party['mailingAddress']
+    assert result['deliveryAddress'] == party['deliveryAddress']
+    assert result['roles'] == party['roles']
