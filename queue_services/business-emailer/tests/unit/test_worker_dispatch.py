@@ -169,14 +169,26 @@ def test_ar_reminder_dispatch(app, session, mocker, mock_send_email):
 
 
 
-def test_agm_extension_completed_dispatches(app, session, mocker, mock_send_email):
+@pytest.mark.parametrize('option', ['AWAITING_REVIEW', 'REJECTED', COMPLETED])
+def test_agm_extension_dispatches(app, session, mocker, mock_send_email, option):
     mock_process = mocker.patch.object(agm_extension_notification, "process", return_value=STUB_EMAIL)
-    email = {"type": "agmExtension", "option": COMPLETED}
+    email = {"type": "agmExtension", "option": option}
 
     worker.process_email(_ce({"email": email}))
 
     mock_process.assert_called_once_with(email, TOKEN)
     mock_send_email.assert_called_once_with(STUB_EMAIL, TOKEN)
+
+
+@pytest.mark.parametrize('option', ['APPROVED', 'PAID'])
+def test_agm_extension_sends_no_email(app, session, mocker, mock_send_email, option):
+    """The approved email goes out on COMPLETED only, so an approval does not send two."""
+    mock_process = mocker.patch.object(agm_extension_notification, "process", return_value=STUB_EMAIL)
+
+    worker.process_email(_ce({"email": {"type": "agmExtension", "option": option}}))
+
+    mock_process.assert_not_called()
+    mock_send_email.assert_not_called()
 
 
 # --------------------------------------------------------------------------- #

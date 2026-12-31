@@ -225,7 +225,6 @@ def substitute_template_parts(template_code: str, file_type = "html") -> str:
         ]
     else:
         template_parts = [
-            "business-dashboard-link",
             "business-dashboard-link-alt",
             "business-info",
             "business-information",
@@ -243,7 +242,6 @@ def substitute_template_parts(template_code: str, file_type = "html") -> str:
             "20px",
             "24px",
             "whitespace-16px",
-            "whitespace-24px",
             "style"
         ]
 

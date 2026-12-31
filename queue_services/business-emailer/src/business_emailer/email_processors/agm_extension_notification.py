@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 import base64
-import re
+from datetime import date
 from http import HTTPStatus
 from pathlib import Path
 
@@ -29,7 +29,19 @@ from business_emailer.email_processors import (
     get_recipient_from_auth,
     substitute_template_parts,
 )
-from business_model.models import Business, Filing
+from business_model.models import Business, Filing, ReviewResult
+
+# APPROVED is not here: the filer sends COMPLETED right after it, once the letter is available
+AGM_EXTENSION_EMAILS = {
+    Filing.Status.AWAITING_REVIEW.value: {"template": "awaitingReview", "result": "Received"},
+    Filing.Status.REJECTED.value: {"template": "rejected", "result": "Declined"},
+    Filing.Status.COMPLETED.value: {"template": "approved", "result": "Approved"},
+}
+
+
+def _format_date(date_str: str | None) -> str:
+    """Return the ISO date as it is shown in the email, or an empty string."""
+    return date.fromisoformat(date_str).strftime("%B %-d, %Y") if date_str else ""
 
 
 def _get_pdfs(
@@ -48,19 +60,22 @@ def _get_pdfs(
         "Authorization": f"Bearer {token}"
     }
 
-    # add filing pdf
-    filing_pdf_type = "letterOfAgmExtension"
-    filing_pdf_encoded = get_filing_document(business["identifier"], filing.id, filing_pdf_type, token)
-    if filing_pdf_encoded:
-        pdfs.append(
-            {
-                "fileName": "Letter of AGM Extension Approval.pdf",
-                "fileBytes": filing_pdf_encoded.decode("utf-8"),
-                "fileUrl": "",
-                "attachOrder": str(attach_order)
-            }
-        )
-        attach_order += 1
+    # add filing pdfs
+    for filing_pdf_type, file_name in (
+        ("agmExtension", "AGM Extension Request.pdf"),
+        ("letterOfAgmExtension", "Letter of AGM Extension Approval.pdf"),
+    ):
+        filing_pdf_encoded = get_filing_document(business["identifier"], filing.id, filing_pdf_type, token)
+        if filing_pdf_encoded:
+            pdfs.append(
+                {
+                    "fileName": file_name,
+                    "fileBytes": filing_pdf_encoded.decode("utf-8"),
+                    "fileUrl": "",
+                    "attachOrder": str(attach_order)
+                }
+            )
+            attach_order += 1
 
     # add receipt pdf
     corp_name = business.get("legalName")
@@ -93,58 +108,50 @@ def _get_pdfs(
     return pdfs
 
 
-def process(email_info: dict, token: str) -> dict:  # pylint: disable=too-many-locals, too-many-branches
+def process(email_info: dict, token: str) -> dict:
     """Build the email for AGM Extension notification."""
     current_app.logger.debug("agm_extension_notification: %s", email_info)
-    # get template and fill in parts
     filing_type, status = email_info["type"], email_info["option"]
     # get template vars from filing
     filing, business, leg_tmz_filing_date, leg_tmz_effective_date = get_filing_info(email_info["filingId"])
-    filing_name = filing.filing_type[0].upper() + " ".join(re.findall("[a-zA-Z][^A-Z]*", filing.filing_type[1:]))
+    filing_data = filing.json["filing"][filing_type]
+    identifier = business["identifier"]
+    legal_name = business.get("legalName") or identifier
+    business_name = "Numbered Company" if legal_name.startswith(identifier) else legal_name
 
+    # get attachments, only an approved request has any
+    pdfs = []
+    if status == Filing.Status.COMPLETED.value:
+        pdfs = _get_pdfs(token, business, filing, leg_tmz_filing_date, leg_tmz_effective_date)
+
+    latest_review_comment = ""
+    if status == Filing.Status.REJECTED.value and (review_result := ReviewResult.get_last_review_result(filing.id)):
+        latest_review_comment = (review_result.comments or "").strip()
+
+    # get template and fill in parts
     template = Path(
-        f'{current_app.config.get("TEMPLATE_PATH")}/AGM-EXT-{status}.html'
+        f'{current_app.config.get("TEMPLATE_PATH")}/{filing_type}-{AGM_EXTENSION_EMAILS[status]["template"]}.md'
     ).read_text(encoding="utf-8")
-    filled_template = substitute_template_parts(template)
+    filled_template = substitute_template_parts(template, "md")
     # render template with vars
-    jnja_template = Template(filled_template, autoescape=True)
-    filing_data = (filing.json)["filing"][f"{filing_type}"]
-    html_out = jnja_template.render(
-        business=business,
+    body = Template(filled_template, autoescape=True).render(
         filing=filing_data,
-        header=(filing.json)["filing"]["header"],
-        filing_date_time=leg_tmz_filing_date,
-        effective_date_time=leg_tmz_effective_date,
-        entity_dashboard_url=current_app.config.get("DASHBOARD_URL") +
-                             (filing.json)["filing"]["business"].get("identifier", ""),
-        email_header=filing_name.upper(),
-        filing_type=filing_type
+        business_name=business_name,
+        prev_agm_ref_date=_format_date(filing_data.get("prevAgmRefDate")),
+        expire_date_curr_ext=_format_date(filing_data.get("expireDateCurrExt")),
+        extended_agm_date=_format_date(filing_data.get("expireDateApprovedExt")),
+        latest_review_comment=latest_review_comment,
+        attachments_list=[pdf["fileName"].removesuffix(".pdf") for pdf in pdfs],
+        entity_dashboard_url=current_app.config.get("DASHBOARD_URL") + identifier
     )
 
-    # get attachments
-    pdfs = _get_pdfs(token, business, filing, leg_tmz_filing_date, leg_tmz_effective_date)
-
-    # get recipients
-    identifier = filing.filing_json["filing"]["business"]["identifier"]
-    recipients = []
-    recipients.append(get_recipient_from_auth(identifier, token))
-
-    recipients = list(set(recipients))
-    recipients = ", ".join(filter(None, recipients)).strip()
-
-    # assign subject
-    subject = "AGM Extension Documents from the Business Registry"
-
-    legal_name = business.get("legalName", None)
-    legal_name = "Numbered Company" if legal_name.startswith(identifier) else legal_name
-    subject = f"{legal_name} - {subject}" if legal_name else subject
-
     return {
-        "recipients": recipients,
+        "recipients": get_recipient_from_auth(identifier, token),
         "requestBy": "BCRegistries@gov.bc.ca",
         "content": {
-            "subject": subject,
-            "body": f"{html_out}",
+            "subject": f"{business_name} - Annual General Meeting (AGM) Extension Request "
+                       f"{AGM_EXTENSION_EMAILS[status]['result']}",
+            "body": body,
             "attachments": pdfs
         }
     }

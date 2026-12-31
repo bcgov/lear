@@ -56,7 +56,7 @@ from business_emailer.email_processors import (
 from business_emailer.email_processors.util import FILING_TITLE
 from business_emailer.exceptions import EmailException, QueueException
 from business_emailer.services import gcp_queue, verify_gcp_jwt
-from business_model.models import Filing, Furnishing, ReviewStatus
+from business_model.models import Furnishing, ReviewStatus
 
 bp = Blueprint("worker", __name__)
 
@@ -216,7 +216,7 @@ def process_email(ce: SimpleCloudEvent):  # pylint: disable=too-many-branches, t
         elif etype == "annualReport" and option == "reminder":
             email = ar_reminder_notification.process(email_msg["email"], token)
             send_email(email, token)
-        elif etype == "agmExtension" and option == Filing.Status.COMPLETED.value:
+        elif etype == "agmExtension" and option in agm_extension_notification.AGM_EXTENSION_EMAILS:
             email = agm_extension_notification.process(email_msg["email"], token)
             send_email(email, token)
         elif etype == "continuationIn" and option in ReviewStatus._member_names_:

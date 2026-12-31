@@ -528,7 +528,7 @@ test = [
 
 [[package]]
 name = "business-emailer"
-version = "0.1.31"
+version = "0.1.32"
 source = { editable = "queue_services/business-emailer" }
 dependencies = [
     { name = "alembic" },
