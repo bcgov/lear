@@ -1312,7 +1312,7 @@ def test_get_could_file(session, client, jwt, monkeypatch):
             "name": "adminFreeze"
         },
         {
-            "displayName": "Request for AGM Extension",
+            "displayName": "Annual General Meeting (AGM) Extension Request",
             "name": "agmExtension"
         },
         {
