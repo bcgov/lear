@@ -695,7 +695,7 @@ test = [
 
 [[package]]
 name = "business-filer"
-version = "3.0.57"
+version = "3.0.58"
 source = { editable = "queue_services/business-filer" }
 dependencies = [
     { name = "business-model" },
@@ -2872,7 +2872,7 @@ wheels = [
 
 [[package]]
 name = "legal-api"
-version = "3.1.104"
+version = "3.1.105"
 source = { editable = "legal-api" }
 dependencies = [
     { name = "business-model" },
