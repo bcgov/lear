@@ -87,7 +87,7 @@ FILINGS: Final = {
     "agmExtension": {
         "name": "agmExtension",
         "title": "AGM Extension",
-        "displayName": "Request for AGM Extension",
+        "displayName": "Annual General Meeting (AGM) Extension Request",
         "codes": {
             "BC": "AGMDT",
             "BEN": "AGMDT",

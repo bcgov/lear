@@ -996,7 +996,9 @@ def test_post_agm_extension_writes_granted_extension(session, requests_mock, cli
     granted = rv.json['filing']['agmExtension']
     assert granted['extensionDuration'] == 6
     assert granted['totalApprovedExt'] == 6
-    assert granted['expireDateApprovedExt'] == (founding_date + relativedelta(months=24)).isoformat()
+    # counted from the deadline: adding 24 months at once is a day over when founded on a month end
+    original_deadline = founding_date + relativedelta(months=18)
+    assert granted['expireDateApprovedExt'] == (original_deadline + relativedelta(months=6)).isoformat()
 
     stored = Filing.find_by_id(rv.json['filing']['header']['filingId'])
     assert stored.filing_json['filing']['agmExtension'] == granted

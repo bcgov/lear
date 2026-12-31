@@ -54,7 +54,7 @@ def test_send_email(app: Flask):
     ('active_year_old_business', datetime.now(UTC) - timedelta(days=365), None, None, False, Business.State.ACTIVE, True),
     ('active_year_old_business_with_reminder_year', datetime.now(UTC) - timedelta(days=365), datetime.now(UTC).year, None, False, Business.State.ACTIVE, False),
     ('active_2year_old_business_with_old_reminder_year', datetime.now(UTC) - timedelta(days=730), (datetime.now(UTC) - timedelta(days=730)).year, None, False, Business.State.ACTIVE, True),
-    ('active_2year_old_business_with_reminder_year', datetime.now(UTC) - timedelta(days=730), (datetime.now(UTC) - timedelta(days=364)).year, None, False, Business.State.ACTIVE, True),
+    ('active_2year_old_business_with_reminder_year', datetime.now(UTC) - timedelta(days=730), datetime.now(UTC).year - 1, None, False, Business.State.ACTIVE, True),
     ('active_2year_old_business_with_current_reminder_year', datetime.now(UTC) - timedelta(days=730), (datetime.now(UTC)).year, None, False, Business.State.ACTIVE, False),
     ('active_year_old_business_with_restoration', datetime.now(UTC) - timedelta(days=365), None, datetime.now(UTC) + timedelta(days=10), False, Business.State.ACTIVE, False),
     ('active_year_old_business_in_liquidation', datetime.now(UTC) - timedelta(days=365), None, None, True, Business.State.ACTIVE, False),
