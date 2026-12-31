@@ -109,7 +109,4 @@ def get_parties(identifier, party_id=None):  # noqa: PLR0912
         party_json["roles"] = value
         party_list.append(party_json)
 
-    if party_id:
-        return {"party": party_list[0]}
-    else:
-        return jsonify(parties=party_list)
+    return {"party": party_list[0]} if party_id else jsonify(parties=party_list)
