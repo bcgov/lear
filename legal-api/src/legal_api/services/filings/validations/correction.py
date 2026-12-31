@@ -13,7 +13,7 @@
 # limitations under the License.
 """Validation for the Correction filing."""
 import re
-from datetime import timedelta
+from datetime import UTC, date, datetime, timedelta
 from http import HTTPStatus
 from typing import Final
 
@@ -21,6 +21,7 @@ from dateutil.relativedelta import relativedelta
 from flask.globals import request_ctx
 from flask_babel import _
 
+from business_common.utils.legislation_datetime import LegislationDatetime
 from business_model.models import Business, CourtOrder, Filing, Jurisdiction, PartyRole
 from business_model.models.types.filings import DissolutionSubTypes, FilingTypes
 from legal_api.core.constants import DESIGNATION_ABBREVIATIONS, DESIGNATION_RULES, DesignationRule, DesignationRules
@@ -60,6 +61,181 @@ from legal_api.services.filings.validations.special_resolution import (
 )
 from legal_api.services.utils import get_bool, get_date, get_str
 from legal_api.utils.auth import jwt
+
+CORRECTION_ALLOWED_RELATIONSHIP_ROLES: Final[dict[tuple[str, str | None], list[PartyRole.RoleTypes]]] = {
+    (FilingTypes.INCORPORATIONAPPLICATION.value, None): [
+        PartyRole.RoleTypes.DIRECTOR,
+        PartyRole.RoleTypes.INCORPORATOR,
+        PartyRole.RoleTypes.COMPLETING_PARTY,
+    ],
+    (FilingTypes.CHANGEOFDIRECTORS.value, None): [
+        PartyRole.RoleTypes.DIRECTOR,
+        PartyRole.RoleTypes.COMPLETING_PARTY,
+    ],
+    (FilingTypes.AMALGAMATIONAPPLICATION.value, "regular"): [
+        PartyRole.RoleTypes.DIRECTOR,
+        PartyRole.RoleTypes.COMPLETING_PARTY,
+    ],
+    (FilingTypes.CONTINUATIONIN.value, None): [
+        PartyRole.RoleTypes.DIRECTOR,
+        PartyRole.RoleTypes.COMPLETING_PARTY,
+    ],
+    (FilingTypes.DISSOLUTION.value, DissolutionSubTypes.VOLUNTARY.value): [
+        PartyRole.RoleTypes.CUSTODIAN,
+        PartyRole.RoleTypes.COMPLETING_PARTY,
+    ],
+    **{
+        (FilingTypes.CHANGEOFLIQUIDATORS.value, sub_type): [
+            PartyRole.RoleTypes.LIQUIDATOR,
+            PartyRole.RoleTypes.COMPLETING_PARTY,
+        ]
+        for sub_type in (
+            "intentToLiquidate",
+            "appointLiquidator",
+            "ceaseLiquidator",
+            "changeAddressLiquidator",
+        )
+    },
+    **{
+        (FilingTypes.CHANGEOFRECEIVERS.value, sub_type): [
+            PartyRole.RoleTypes.RECEIVER,
+            PartyRole.RoleTypes.COMPLETING_PARTY,
+        ]
+        for sub_type in (
+            "appointReceiver",
+            "ceaseReceiver",
+            "amendReceiver",
+            "changeAddressReceiver",
+        )
+    },
+}
+
+
+def _get_allowed_correction_relationship_roles(corrected_filing: Filing | None) -> list[PartyRole.RoleTypes]:
+    """Return the allowed relationship role types for a given corrected filing."""
+    if not corrected_filing:
+        return []
+    return (
+        CORRECTION_ALLOWED_RELATIONSHIP_ROLES.get((corrected_filing.filing_type, corrected_filing.filing_sub_type))
+        or CORRECTION_ALLOWED_RELATIONSHIP_ROLES.get((corrected_filing.filing_type, None))
+        or []
+    )
+
+
+def _get_existing_party_roles_for_correction(
+    business_id: int,
+    identifier: str | int | None,
+    corrected_filing_id: int | None,
+) -> list[PartyRole]:
+    """Return all DB PartyRole records (business-scoped and filing-scoped) for a party identifier."""
+    if not identifier:
+        return []
+    try:
+        party_id = int(identifier)
+    except (ValueError, TypeError):
+        return []
+
+    roles = list(PartyRole.get_party_roles_by_party_id(business_id, party_id))
+    if corrected_filing_id:
+        existing_ids = {r.id for r in roles}
+        filing_roles = PartyRole.get_party_roles_by_filing(corrected_filing_id, datetime.now(tz=UTC).date())
+        roles.extend(r for r in filing_roles if r.party_id == party_id and r.id not in existing_ids)
+    return roles
+
+
+def _validate_incorporator_role_dates(
+    business: Business,
+    role: dict,
+    role_path: str,
+    existing_db_roles: list[PartyRole],
+) -> list[dict]:
+    """Validate Incorporator role date rules: never ceased, appointmentDate cannot change or differ from founding."""
+    msg = []
+    if role.get("cessationDate"):
+        msg.append({
+            "error": _("Cessation date is not allowed for Incorporator role."),
+            "path": f"{role_path}/cessationDate",
+        })
+
+    if appt_str := role.get("appointmentDate"):
+        try:
+            submitted_date = date.fromisoformat(appt_str)
+        except (ValueError, TypeError):
+            return msg
+
+        existing_incorp = next(
+            (r for r in existing_db_roles if r.role == PartyRole.RoleTypes.INCORPORATOR.value),
+            None,
+        )
+        if existing_incorp and existing_incorp.appointment_date:
+            expected_date = LegislationDatetime.as_legislation_timezone(existing_incorp.appointment_date).date()
+            if submitted_date != expected_date:
+                msg.append({
+                    "error": _("Appointment date cannot be changed for Incorporator role."),
+                    "path": f"{role_path}/appointmentDate",
+                })
+        elif business.founding_date:
+            founding_date = LegislationDatetime.as_legislation_timezone(business.founding_date).date()
+            if submitted_date != founding_date:
+                msg.append({
+                    "error": _("Appointment date for a new Incorporator must match the business founding date."),
+                    "path": f"{role_path}/appointmentDate",
+                })
+    return msg
+
+
+def _validate_correction_relationships(
+    business: Business,
+    corrected_filing: Filing | None,
+    filing_dict: dict,
+) -> list[dict]:
+    """Validate duplicate identifiers, dual-role person/org conflicts, and Incorporator date rules."""
+    msg = []
+    relationships = filing_dict.get("filing", {}).get("correction", {}).get("relationships", [])
+    corrected_filing_id = getattr(corrected_filing, "id", None)
+    seen_identifiers: set[str] = set()
+
+    for idx, relationship in enumerate(relationships):
+        path = f"/filing/correction/relationships/{idx}"
+        entity = relationship.get("entity", {})
+        identifier = entity.get("identifier", "")
+        id_str = str(identifier)
+
+        if id_str and id_str in seen_identifiers:
+            msg.append({
+                "error": _(
+                    "Duplicate relationship identifier is not allowed; "
+                    "combine all roles for the same party under a single relationship."
+                ),
+                "path": f"{path}/entity/identifier",
+            })
+        elif id_str:
+            seen_identifiers.add(id_str)
+
+        existing_db_roles = _get_existing_party_roles_for_correction(
+            business.id, identifier, corrected_filing_id
+        )
+        submitted_role_values = {
+            r.get("roleType", "").lower().replace(" ", "_")
+            for r in relationship.get("roles", [])
+        }
+        existing_role_values = {r.role for r in existing_db_roles}
+
+        if entity.get("businessName") and PartyRole.RoleTypes.DIRECTOR.value in (
+            submitted_role_values | existing_role_values
+        ):
+            msg.append({
+                "error": _("Organization cannot hold a Director role."),
+                "path": f"{path}/entity/businessName",
+            })
+
+        for role_idx, role in enumerate(relationship.get("roles", [])):
+            if role.get("roleType", "").lower() == PartyRole.RoleTypes.INCORPORATOR.value:
+                msg.extend(_validate_incorporator_role_dates(
+                    business, role, f"{path}/roles/{role_idx}", existing_db_roles
+                ))
+
+    return msg
 
 
 def validate(business: Business, filing: dict) -> Error:
@@ -215,20 +391,18 @@ def _validate_corps_correction_active(business: Business, filing_dict, legal_typ
         msg.extend(validate_parties_names(filing_dict, filing_type, legal_type))
 
     if filing_dict.get("filing", {}).get("correction", {}).get("relationships", None):
+        corrected_filing = Filing.find_by_id(filing_dict["filing"]["correction"]["correctedFilingId"])
+        allowed_roles = _get_allowed_correction_relationship_roles(corrected_filing)
         msg.extend(validate_relationships(
             business,
             filing_dict,
             filing_type,
-            [
-                PartyRole.RoleTypes.DIRECTOR,
-                PartyRole.RoleTypes.LIQUIDATOR,
-                PartyRole.RoleTypes.RECEIVER,
-                PartyRole.RoleTypes.COMPLETING_PARTY
-            ],
+            allowed_roles,
             True,
             True,
             [PartyRole.RoleTypes.DIRECTOR, PartyRole.RoleTypes.COMPLETING_PARTY]
         ))
+        msg.extend(_validate_correction_relationships(business, corrected_filing, filing_dict))
 
     msg.extend(_validate_share_structure_correction(filing_dict, filing_type, business))
     msg.extend(_validate_continuation_in_correction(filing_dict, filing_type, legal_type, business))

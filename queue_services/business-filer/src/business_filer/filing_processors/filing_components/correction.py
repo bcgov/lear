@@ -350,8 +350,16 @@ def correct_corp_data(business: Business,
     # Update relationships (newer schema for parties)
     with suppress(IndexError, KeyError, TypeError):
         relationships = dpath.get(correction_filing, "/correction/relationships")
-        has_noa = _director_relationship_changed(relationships, has_noa)
-        create_relationships(relationships, business, correction_filing_rec)
+        correction_data = correction_filing.get("correction", {})
+        # Incorporators on LEAR IAs are stored by filing_id (business_id is NULL), so only pass for IA corrections.
+        corrected_filing_id = (
+            correction_data.get("correctedFilingId")
+            if correction_data.get("correctedFilingType") == "incorporationApplication"
+            else None
+        )
+
+        has_noa = _director_relationship_changed(relationships, has_noa, business)
+        create_relationships(relationships, business, correction_filing_rec, filing_id=corrected_filing_id)
         cease_relationships(relationships,
                             business,
                             [
@@ -372,8 +380,8 @@ def correct_corp_data(business: Business,
             [PartyRole.RoleTypes.DIRECTOR.value, PartyRole.RoleTypes.LIQUIDATOR.value],
         )
         update_relationships_meta(relationships, business, [PartyRole.RoleTypes.LIQUIDATOR.value])
-        update_relationship_addresses(relationships, business)
-        update_relationship_entity_info(relationships, business)
+        update_relationship_addresses(relationships, business, filing_id=corrected_filing_id)
+        update_relationship_entity_info(relationships, business, filing_id=corrected_filing_id)
         _set_lear_only(correction_filing, correction_filing_rec, relationships, business)
 
     has_noa = _update_share_structure(correction_filing, business) or has_noa
@@ -593,12 +601,20 @@ def _update_share_structure(correction_filing: dict, business: Business) -> bool
     return updated
 
 
-def _set_lear_only(correction_filing: dict, filing_rec: Filing, relationships: list[dict], business: Business):
-    """Set lear_only if the only changes are to receivers and/or liquidators."""
-    def _has_director_role(relationship: dict):
-        """Return True if the relationship contains a director role."""
-        return any(role for role in relationship["roles"] if role["roleType"].lower() == "director")
+def _relationship_affects_director(relationship: dict, business: Business | None = None) -> bool:
+    """Return True if the relationship has a Director role or edits a party with an active Director role in DB."""
+    if any(role["roleType"].lower() == PartyRole.RoleTypes.DIRECTOR.value for role in relationship.get("roles", [])):
+        return True
+    if business and (party_id := _str_to_int((relationship.get("entity") or {}).get("identifier"))):
+        return any(
+            pr.role == PartyRole.RoleTypes.DIRECTOR.value and pr.cessation_date is None
+            for pr in PartyRole.get_party_roles_by_party_id(business.id, party_id)
+        )
+    return False
 
+
+def _set_lear_only(correction_filing: dict, filing_rec: Filing, relationships: list[dict], business: Business):
+    """Set lear_only if the only changes are to non-director relationships."""
     if (
         (
             not any((
@@ -611,23 +627,22 @@ def _set_lear_only(correction_filing: dict, filing_rec: Filing, relationships: l
         )) and (
             relationships and
             # colin-api only supports relationships changes to directors
-            not any(relationship for relationship in relationships if _has_director_role(relationship))
+            not any(_relationship_affects_director(relationship, business) for relationship in relationships)
         )
     ):
         filing_rec.lear_only = True
 
 
-def _director_relationship_changed(relationships: list[dict], has_noa: bool) -> bool:
-    """True if director changed in relationships list."""
+def _director_relationship_changed(
+    relationships: list[dict],
+    has_noa: bool,
+    business: Business | None = None,
+) -> bool:
+    """True if director changed in relationships list (including edits to a party holding an active Director role)."""
     if has_noa:
         return has_noa
 
     if not relationships:
         return False
 
-    for relationship_info in relationships:
-        for role_info in relationship_info.get("roles", []):
-            if role_info["roleType"].lower() == "director":
-                return True
-
-    return False
+    return any(_relationship_affects_director(relationship, business) for relationship in relationships)

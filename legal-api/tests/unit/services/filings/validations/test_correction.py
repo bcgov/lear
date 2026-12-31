@@ -831,3 +831,263 @@ def test_correction_liquidator_dates_validation(session, app, jwt):
     with jwt_request_context(app, jwt, [STAFF_ROLE]):
         err = validate(business, f)
     assert err is None
+
+
+def _build_ia_correction_filing(business, corrected_filing, relationships, corrected_filing_type='incorporationApplication'):
+    f = copy.deepcopy(CORRECTION_COD)
+    f['filing']['header']['identifier'] = business.identifier
+    f['filing']['business']['identifier'] = business.identifier
+    f['filing']['correction']['correctedFilingId'] = corrected_filing.id
+    f['filing']['correction']['correctedFilingType'] = corrected_filing_type
+    f['filing']['correction']['type'] = 'STAFF'
+    f['filing']['correction'].pop('nameRequest', None)
+    f['filing']['correction']['relationships'] = relationships
+    return f
+
+
+@pytest.mark.parametrize(
+    'corrected_type, corrected_sub_type, role_type, expect_valid',
+    [
+        ('incorporationApplication', None, 'Director', True),
+        ('incorporationApplication', None, 'Incorporator', True),
+        ('incorporationApplication', None, 'Liquidator', False),
+        ('incorporationApplication', None, 'Receiver', False),
+        ('changeOfDirectors', None, 'Director', True),
+        ('changeOfDirectors', None, 'Incorporator', False),
+        ('changeOfDirectors', None, 'Liquidator', False),
+        ('amalgamationApplication', 'regular', 'Director', True),
+        ('amalgamationApplication', 'horizontal', 'Director', False),
+        ('alteration', None, 'Director', False),
+    ],
+)
+def test_correction_allowed_relationship_roles_by_filing_type(
+    session, app, jwt, corrected_type, corrected_sub_type, role_type, expect_valid
+):
+    """Assert correction.relationships only permits roles allowed for the corrected filing type/sub-type."""
+    identifier = 'BC1234567'
+    business = factory_business(identifier, entity_type='BC')
+    business.founding_date = datetime(2020, 1, 1, 12, 0, tzinfo=timezone.utc)
+    business.save()
+    factory_business_mailing_address(business)
+
+    orig_json = copy.deepcopy(FILING_TEMPLATE)
+    orig_json['filing']['header']['name'] = corrected_type
+    if corrected_sub_type:
+        orig_json['filing'][corrected_type] = {'type': corrected_sub_type}
+    corrected_filing = factory_completed_filing(business, orig_json)
+
+    role_dict = {'roleType': role_type}
+    if role_type == 'Liquidator':
+        role_dict = copy.deepcopy(CORRECTION_COL['filing']['correction']['relationships'][0]['roles'][0])
+    rel = {
+        'entity': {'givenName': 'Jane', 'familyName': 'Doe'},
+        'mailingAddress': copy.deepcopy(VALID_ADDRESS),
+        'deliveryAddress': copy.deepcopy(VALID_ADDRESS),
+        'roles': [role_dict],
+    }
+    f = _build_ia_correction_filing(business, corrected_filing, [rel], corrected_filing_type=corrected_type)
+
+    with jwt_request_context(app, jwt, [STAFF_ROLE]):
+        err = validate(business, f)
+
+    if expect_valid:
+        assert err is None
+    else:
+        assert err is not None
+        assert err.code == HTTPStatus.BAD_REQUEST
+        assert any(e['error'] == 'Invalid role type for this filing.' for e in err.msg)
+
+
+def test_correction_incorporator_add_and_edit(session, app, jwt):
+    """Assert adding and editing Incorporators (both filing-scoped and business-scoped) works and enforces date rules."""
+    identifier = 'BC1234567'
+    business = factory_business(identifier, entity_type='BC')
+    business.founding_date = datetime(2020, 1, 1, 18, 0, tzinfo=timezone.utc)
+    business.save()
+    factory_business_mailing_address(business)
+
+    ia_json = copy.deepcopy(INCORPORATION_FILING_TEMPLATE)
+    ia_filing = factory_completed_filing(business, ia_json)
+
+    # Filing-scoped (LEAR-created) incorporator: business_id=None, filing_id=ia_filing.id
+    lear_incorp_role = factory_party_role(
+        None,
+        None,
+        {'firstName': 'Alice', 'lastName': 'Lear', 'middleInitial': '', 'partyType': 'person', 'organizationName': ''},
+        datetime(2020, 1, 1, 18, 0, tzinfo=timezone.utc),
+        None,
+        PartyRole.RoleTypes.INCORPORATOR,
+    )
+    ia_filing.filing_party_roles.append(lear_incorp_role)
+
+    # Business-scoped (migrated) incorporator: business_id=business.id
+    migrated_incorp_role = factory_party_role(
+        None,
+        None,
+        {'firstName': '', 'lastName': '', 'middleInitial': '', 'partyType': 'organization', 'organizationName': 'OLD CORP'},
+        datetime(2020, 1, 1, 18, 0, tzinfo=timezone.utc),
+        None,
+        PartyRole.RoleTypes.INCORPORATOR,
+    )
+    business.party_roles.append(migrated_incorp_role)
+    ia_filing.save()
+    business.save()
+
+    # 1. Valid: edit LEAR + migrated incorporators (unchanged appointmentDate) and add new person + org incorporators
+    rels = [
+        {
+            'entity': {'identifier': str(lear_incorp_role.party_id), 'givenName': 'Alicia', 'familyName': 'Lear'},
+            'mailingAddress': copy.deepcopy(VALID_ADDRESS),
+            'deliveryAddress': copy.deepcopy(VALID_ADDRESS),
+            'roles': [{'roleType': 'Incorporator', 'appointmentDate': '2020-01-01'}],
+        },
+        {
+            'entity': {'identifier': str(migrated_incorp_role.party_id), 'businessName': 'NEW CORP'},
+            'mailingAddress': copy.deepcopy(VALID_ADDRESS),
+            'deliveryAddress': copy.deepcopy(VALID_ADDRESS),
+            'roles': [{'roleType': 'Incorporator'}],
+        },
+        {
+            'entity': {'givenName': 'New', 'familyName': 'Person'},
+            'mailingAddress': copy.deepcopy(VALID_ADDRESS),
+            'deliveryAddress': copy.deepcopy(VALID_ADDRESS),
+            'roles': [{'roleType': 'Incorporator', 'appointmentDate': '2020-01-01'}],
+        },
+        {
+            'entity': {'businessName': 'BRAND NEW ORG'},
+            'mailingAddress': copy.deepcopy(VALID_ADDRESS),
+            'deliveryAddress': copy.deepcopy(VALID_ADDRESS),
+            'roles': [{'roleType': 'Incorporator'}],
+        },
+    ]
+    f = _build_ia_correction_filing(business, ia_filing, rels)
+    with jwt_request_context(app, jwt, [STAFF_ROLE]):
+        assert validate(business, f) is None
+
+    # 2. Invalid: new incorporator with appointmentDate != founding_date
+    bad_new = [{
+        'entity': {'givenName': 'New', 'familyName': 'Person'},
+        'mailingAddress': copy.deepcopy(VALID_ADDRESS),
+        'deliveryAddress': copy.deepcopy(VALID_ADDRESS),
+        'roles': [{'roleType': 'Incorporator', 'appointmentDate': '2021-06-01'}],
+    }]
+    f = _build_ia_correction_filing(business, ia_filing, bad_new)
+    with jwt_request_context(app, jwt, [STAFF_ROLE]):
+        err = validate(business, f)
+    assert err is not None
+    assert any(
+        e['error'] == 'Appointment date for a new Incorporator must match the business founding date.'
+        for e in err.msg
+    )
+
+
+def test_correction_incorporator_date_restrictions(session, app, jwt):
+    """Assert cessationDate is rejected and appointmentDate changes are rejected on Incorporators."""
+    identifier = 'BC1234567'
+    business = factory_business(identifier, entity_type='BC')
+    business.founding_date = datetime(2020, 1, 1, 18, 0, tzinfo=timezone.utc)
+    business.save()
+    factory_business_mailing_address(business)
+
+    ia_filing = factory_completed_filing(business, copy.deepcopy(INCORPORATION_FILING_TEMPLATE))
+    incorp_role = factory_party_role(
+        None,
+        None,
+        {'firstName': 'Alice', 'lastName': 'Smith', 'middleInitial': '', 'partyType': 'person', 'organizationName': ''},
+        datetime(2020, 1, 1, 18, 0, tzinfo=timezone.utc),
+        None,
+        PartyRole.RoleTypes.INCORPORATOR,
+    )
+    ia_filing.filing_party_roles.append(incorp_role)
+    ia_filing.save()
+
+    # 1. Changing appointmentDate on existing incorporator fails
+    rels = [{
+        'entity': {'identifier': str(incorp_role.party_id), 'givenName': 'Alice', 'familyName': 'Smith'},
+        'mailingAddress': copy.deepcopy(VALID_ADDRESS),
+        'deliveryAddress': copy.deepcopy(VALID_ADDRESS),
+        'roles': [{'roleType': 'Incorporator', 'appointmentDate': '2021-01-01'}],
+    }]
+    f = _build_ia_correction_filing(business, ia_filing, rels)
+    with jwt_request_context(app, jwt, [STAFF_ROLE]):
+        err = validate(business, f)
+    assert err is not None
+    assert any(e['error'] == 'Appointment date cannot be changed for Incorporator role.' for e in err.msg)
+
+    # 2. Setting cessationDate on existing incorporator fails
+    rels[0]['roles'][0] = {'roleType': 'Incorporator', 'cessationDate': '2021-01-01'}
+    f = _build_ia_correction_filing(business, ia_filing, rels)
+    with jwt_request_context(app, jwt, [STAFF_ROLE]):
+        err = validate(business, f)
+    assert err is not None
+    assert any(e['error'] == 'Cessation date is not allowed for Incorporator role.' for e in err.msg)
+
+
+def test_correction_relationships_multi_role_conflicts(session, app, jwt):
+    """Assert duplicate identifiers and dual-role Director/org conflicts are rejected while valid multi-role edits pass."""
+    identifier = 'BC1234567'
+    business = factory_business(identifier, entity_type='BC')
+    business.founding_date = datetime(2020, 1, 1, 18, 0, tzinfo=timezone.utc)
+    business.save()
+    factory_business_mailing_address(business)
+
+    ia_filing = factory_completed_filing(business, copy.deepcopy(INCORPORATION_FILING_TEMPLATE))
+    # Ceased Director role on party_id
+    dir_role = factory_party_role(
+        None,
+        None,
+        {'firstName': 'Jane', 'lastName': 'Dual', 'middleInitial': '', 'partyType': 'person', 'organizationName': ''},
+        datetime(2020, 1, 1, 18, 0, tzinfo=timezone.utc),
+        datetime(2022, 1, 1, 18, 0, tzinfo=timezone.utc),
+        PartyRole.RoleTypes.DIRECTOR,
+    )
+    business.party_roles.append(dir_role)
+    business.save()
+
+    # 1. Valid: adding Incorporator role to existing Director party_id + editing name
+    rels = [{
+        'entity': {'identifier': str(dir_role.party_id), 'givenName': 'Janet', 'familyName': 'Dual'},
+        'mailingAddress': copy.deepcopy(VALID_ADDRESS),
+        'deliveryAddress': copy.deepcopy(VALID_ADDRESS),
+        'roles': [
+            {'roleType': 'Director', 'appointmentDate': '2020-01-01', 'cessationDate': '2022-01-01'},
+            {'roleType': 'Incorporator', 'appointmentDate': '2020-01-01'},
+        ],
+    }]
+    f = _build_ia_correction_filing(business, ia_filing, rels)
+    with jwt_request_context(app, jwt, [STAFF_ROLE]):
+        assert validate(business, f) is None
+
+    # 2. Invalid: duplicate entity.identifier across two entries
+    dup_rels = [
+        {
+            'entity': {'identifier': str(dir_role.party_id), 'givenName': 'Janet', 'familyName': 'Dual'},
+            'mailingAddress': copy.deepcopy(VALID_ADDRESS),
+            'deliveryAddress': copy.deepcopy(VALID_ADDRESS),
+            'roles': [{'roleType': 'Director'}],
+        },
+        {
+            'entity': {'identifier': str(dir_role.party_id), 'givenName': 'Jane', 'familyName': 'Dual'},
+            'mailingAddress': copy.deepcopy(VALID_ADDRESS),
+            'deliveryAddress': copy.deepcopy(VALID_ADDRESS),
+            'roles': [{'roleType': 'Incorporator'}],
+        },
+    ]
+    f = _build_ia_correction_filing(business, ia_filing, dup_rels)
+    with jwt_request_context(app, jwt, [STAFF_ROLE]):
+        err = validate(business, f)
+    assert err is not None
+    assert any('Duplicate relationship identifier' in e['error'] for e in err.msg)
+
+    # 3. Invalid: converting a party with a ceased Director role into an organization via Incorporator
+    org_rel = [{
+        'entity': {'identifier': str(dir_role.party_id), 'businessName': 'DUAL CORP'},
+        'mailingAddress': copy.deepcopy(VALID_ADDRESS),
+        'deliveryAddress': copy.deepcopy(VALID_ADDRESS),
+        'roles': [{'roleType': 'Incorporator'}],
+    }]
+    f = _build_ia_correction_filing(business, ia_filing, org_rel)
+    with jwt_request_context(app, jwt, [STAFF_ROLE]):
+        err = validate(business, f)
+    assert err is not None
+    assert any(e['error'] == 'Organization cannot hold a Director role.' for e in err.msg)

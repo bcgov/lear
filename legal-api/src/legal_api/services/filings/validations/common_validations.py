@@ -789,6 +789,39 @@ def validate_party_name(party: dict, party_path: str, legal_type: str) -> list: 
     return msg
 
 
+def _get_existing_relationship_party_roles(
+    business: Business,
+    filing_json: dict,
+    filing_type: str,
+    role_types: list[PartyRole.RoleTypes],
+    as_of_date: date | None,
+) -> list[PartyRole]:
+    """Fetch existing business-scoped (and, for corrections, filing-scoped) PartyRole rows."""
+    filing_scoped_roles = (
+        PartyRole.RoleTypes.INCORPORATOR,
+        PartyRole.RoleTypes.COMPLETING_PARTY,
+        PartyRole.RoleTypes.APPLICANT,
+    )
+    corrected_filing_id = (
+        filing_json["filing"].get("correction", {}).get("correctedFilingId")
+        if filing_type == "correction"
+        else None
+    )
+    party_roles: list[PartyRole] = []
+    for role_type in role_types:
+        if roles := PartyRole.get_party_roles(business.id, as_of_date, role_type.value):
+            party_roles.extend(roles)
+        if (
+            corrected_filing_id
+            and role_type in filing_scoped_roles
+            and (filing_roles := PartyRole.get_party_roles_by_filing(
+                corrected_filing_id, datetime.now(tz=UTC).date(), role_type.value
+            ))
+        ):
+            party_roles.extend(filing_roles)
+    return party_roles
+
+
 def validate_relationships( # noqa: PLR0913
     business: Business,
     filing_json: dict,
@@ -813,10 +846,7 @@ def validate_relationships( # noqa: PLR0913
 
     # get relevant parties for the business
     as_of_date = _relationships_as_of_date(filing_type, as_of_date)
-    party_roles: list[PartyRole] = []
-    for role_type in role_types:
-        if roles := PartyRole.get_party_roles(business.id, as_of_date, role_type.value):
-            party_roles.extend(roles)
+    party_roles = _get_existing_relationship_party_roles(business, filing_json, filing_type, role_types, as_of_date)
     party_ids = [str(party_role.party_id) for party_role in party_roles]
     # Check if party is a valid party of the given role
     for index, relationship in enumerate(relationships):
@@ -834,7 +864,11 @@ def validate_relationships( # noqa: PLR0913
                                                min_date, min_date_reason, new_only_min_date))
         # Below is for colin sync checking only (i.e. any relationship with Director roles)
         converted_sync_roles = [role.value.lower().replace(" ", "_") for role in role_types_for_colin_sync or []]
-        if any(role for role in relationship["roles"] if role["roleType"].lower() in converted_sync_roles):
+        submitted_role_values = {role["roleType"].lower().replace(" ", "_") for role in relationship["roles"]}
+        existing_role_values = {
+            pr.role for pr in party_roles if identifier and str(pr.party_id) == str(identifier)
+        }
+        if any(r in converted_sync_roles for r in submitted_role_values | existing_role_values):
             msg.extend(validate_relationship_entity_colin_sync(relationship, business.legal_type, f"{path}/entity"))
 
     msg.extend(validate_parties_addresses(filing_json, filing_type, "relationships"))

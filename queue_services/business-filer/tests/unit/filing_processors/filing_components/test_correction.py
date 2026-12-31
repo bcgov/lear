@@ -718,3 +718,284 @@ def test_correct_corp_data_parties_guid_id_creates_party(app, session, business,
     assert len(active) == 1
     assert active[0].party_id != party.id
     assert active[0].party.first_name == 'CAROLE'
+
+
+def test_correct_corp_data_relationships_create_incorporator(app, session, business, filing_rec):
+    """Test creating person and org Incorporators attaches them to original_filing with business founding_date."""
+    founding_dt = datetime(2020, 1, 1, 18, 0, 0, tzinfo=timezone.utc)
+    business.founding_date = founding_dt
+    business.save()
+
+    ia_filing = create_filing(business_id=business.id, filing_date=founding_dt)
+    ia_filing._filing_type = 'incorporationApplication'
+    ia_filing.save()
+
+    filing_rec._filing_type = 'correction'
+    filing_rec.save()
+
+    filing_meta = _create_filing_meta()
+    correction_filing = {
+        'correction': {
+            'correctedFilingId': ia_filing.id,
+            'correctedFilingType': 'incorporationApplication',
+            'relationships': [
+                {
+                    'entity': {'givenName': 'Alice', 'familyName': 'Incorp'},
+                    'deliveryAddress': copy.deepcopy(DELIVERY_ADDRESS),
+                    'mailingAddress': copy.deepcopy(MAILING_ADDRESS),
+                    'roles': [{'roleType': 'Incorporator'}],
+                },
+                {
+                    'entity': {'businessName': 'Acme Corp'},
+                    'deliveryAddress': copy.deepcopy(DELIVERY_ADDRESS),
+                    'mailingAddress': copy.deepcopy(MAILING_ADDRESS),
+                    'roles': [{'roleType': 'Incorporator'}],
+                },
+            ],
+        }
+    }
+
+    correct_corp_data(business, filing_rec, correction_filing, filing_meta)
+    session.commit()
+
+    ia_roles = ia_filing.filing_party_roles.all()
+    assert len(ia_roles) == 2
+    assert all(r.role == PartyRole.RoleTypes.INCORPORATOR.value for r in ia_roles)
+    assert all(r.business_id is None for r in ia_roles)
+    assert all(r.filing_id == ia_filing.id for r in ia_roles)
+    assert all(r.appointment_date.date() == founding_dt.date() for r in ia_roles)
+    assert filing_rec.filing_party_roles.all() == []
+    assert filing_meta.correction.get('hasNoa') is False
+    assert filing_rec.lear_only is True
+
+
+def test_correct_corp_data_relationships_edit_lear_and_migrated_incorporator(app, session, business, filing_rec):
+    """Test editing LEAR (filing-scoped) and migrated (business-scoped) Incorporators while excluding Completing Party."""
+    founding_dt = datetime(2020, 1, 1, 18, 0, 0, tzinfo=timezone.utc)
+    business.founding_date = founding_dt
+    business.save()
+
+    ia_filing = create_filing(business_id=business.id, filing_date=founding_dt)
+    ia_filing._filing_type = 'incorporationApplication'
+    ia_filing.save()
+
+    filing_rec._filing_type = 'correction'
+    filing_rec.save()
+
+    # LEAR filing-scoped incorporator (business_id=None, filing_id=ia_filing.id)
+    lear_party = Party(
+        first_name='OLD',
+        last_name='LEAR',
+        party_type=Party.PartyTypes.PERSON.value,
+        delivery_address=create_address(DELIVERY_ADDRESS, Address.DELIVERY),
+        mailing_address=create_address(MAILING_ADDRESS, Address.MAILING),
+    )
+    lear_party.save()
+    lear_role = PartyRole(
+        role=PartyRole.RoleTypes.INCORPORATOR.value,
+        appointment_date=founding_dt,
+        party_id=lear_party.id,
+    )
+    ia_filing.filing_party_roles.append(lear_role)
+
+    # Completing Party on IA filing (must remain excluded from edits)
+    comp_party = Party(first_name='COMP', last_name='PARTY', party_type=Party.PartyTypes.PERSON.value)
+    comp_party.save()
+    ia_filing.filing_party_roles.append(PartyRole(
+        role=PartyRole.RoleTypes.COMPLETING_PARTY.value,
+        appointment_date=founding_dt,
+        party_id=comp_party.id,
+    ))
+
+    # Migrated business-scoped incorporator (business_id=business.id)
+    mig_party = Party(
+        organization_name='OLD ORG',
+        party_type=Party.PartyTypes.ORGANIZATION.value,
+        delivery_address=create_address(DELIVERY_ADDRESS, Address.DELIVERY),
+        mailing_address=create_address(MAILING_ADDRESS, Address.MAILING),
+    )
+    mig_party.save()
+    business.party_roles.append(PartyRole(
+        role=PartyRole.RoleTypes.INCORPORATOR.value,
+        appointment_date=founding_dt,
+        party_id=mig_party.id,
+    ))
+    ia_filing.save()
+    business.save()
+
+    updated_mailing = {**MAILING_ADDRESS, 'streetAddress': '999 Updated Ave'}
+    correction_filing = {
+        'correction': {
+            'correctedFilingId': ia_filing.id,
+            'correctedFilingType': 'incorporationApplication',
+            'relationships': [
+                {
+                    'entity': {'identifier': str(lear_party.id), 'givenName': 'New', 'familyName': 'Lear'},
+                    'mailingAddress': updated_mailing,
+                    'roles': [{'roleType': 'Incorporator', 'appointmentDate': '2025-01-01', 'cessationDate': '2025-02-01'}],
+                },
+                {
+                    'entity': {'identifier': str(mig_party.id), 'businessName': 'New Org'},
+                    'mailingAddress': updated_mailing,
+                    'roles': [{'roleType': 'Incorporator'}],
+                },
+                {
+                    'entity': {'identifier': str(comp_party.id), 'givenName': 'Hacked', 'familyName': 'Party'},
+                    'roles': [{'roleType': 'Completing Party'}],
+                },
+            ],
+        }
+    }
+
+    filing_meta = _create_filing_meta()
+    correct_corp_data(business, filing_rec, correction_filing, filing_meta)
+    session.commit()
+
+    assert Party.find_by_id(lear_party.id).first_name == 'NEW'
+    assert Party.find_by_id(lear_party.id).mailing_address.street == '999 Updated Ave'
+    assert lear_role.appointment_date.date() == founding_dt.date()
+    assert lear_role.cessation_date is None
+
+    assert Party.find_by_id(mig_party.id).organization_name == 'NEW ORG'
+    assert Party.find_by_id(mig_party.id).mailing_address.street == '999 Updated Ave'
+
+    # Completing Party on original IA was NOT modified
+    assert Party.find_by_id(comp_party.id).first_name == 'COMP'
+
+
+def test_correct_corp_data_relationships_shared_director_and_incorporator(app, session, business, filing_rec):
+    """Test editing/adding Incorporator on an active Director party triggers hasNoa, keeps COLIN sync, and is idempotent."""
+    founding_dt = datetime(2020, 1, 1, 18, 0, 0, tzinfo=timezone.utc)
+    business.founding_date = founding_dt
+    business.save()
+
+    ia_filing = create_filing(business_id=business.id, filing_date=founding_dt)
+    ia_filing._filing_type = 'incorporationApplication'
+    ia_filing.save()
+
+    filing_rec._filing_type = 'correction'
+    filing_rec.save()
+
+    party = _existing_director(business)
+    correction_filing = {
+        'correction': {
+            'correctedFilingId': ia_filing.id,
+            'correctedFilingType': 'incorporationApplication',
+            'relationships': [
+                {
+                    'entity': {'identifier': str(party.id), 'givenName': 'Updated', 'familyName': 'Director'},
+                    'mailingAddress': {**MAILING_ADDRESS, 'streetAddress': '777 Dual St'},
+                    'roles': [{'roleType': 'Incorporator'}],
+                }
+            ],
+        }
+    }
+
+    filing_meta = _create_filing_meta()
+    correct_corp_data(business, filing_rec, correction_filing, filing_meta)
+    session.commit()
+
+    # Re-run to verify idempotency (no duplicate Incorporator role created)
+    correct_corp_data(business, filing_rec, correction_filing, _create_filing_meta())
+    session.commit()
+
+    assert Party.find_by_id(party.id).first_name == 'UPDATED'
+    ia_roles = [r for r in ia_filing.filing_party_roles.all() if r.party_id == party.id]
+    assert len(ia_roles) == 1
+    assert ia_roles[0].role == PartyRole.RoleTypes.INCORPORATOR.value
+    assert ia_roles[0].appointment_date.date() == founding_dt.date()
+
+    # Because party also holds an active Director role in DB, NOA and COLIN sync are preserved
+    assert filing_meta.correction.get('hasNoa') is True
+    assert filing_rec.lear_only is not True
+
+
+def test_correct_corp_data_relationships_skips_incorporator_for_non_ia_and_no_orphan_party(
+    app, session, business, filing_rec
+):
+    """Test Incorporator creation is skipped with no orphaned Party when correctedFilingType is not IA."""
+    founding_dt = datetime(2020, 1, 1, 18, 0, 0, tzinfo=timezone.utc)
+    business.founding_date = founding_dt
+    business.save()
+
+    cod_filing = create_filing(business_id=business.id, filing_date=founding_dt)
+    cod_filing._filing_type = 'changeOfDirectors'
+    cod_filing.save()
+
+    filing_rec._filing_type = 'correction'
+    filing_rec.save()
+
+    party_count_before = session.query(Party).count()
+    correction_filing = {
+        'correction': {
+            'correctedFilingId': cod_filing.id,
+            'correctedFilingType': 'changeOfDirectors',
+            'relationships': [
+                {
+                    'entity': {'givenName': 'Orphan', 'familyName': 'Check'},
+                    'deliveryAddress': copy.deepcopy(DELIVERY_ADDRESS),
+                    'mailingAddress': copy.deepcopy(MAILING_ADDRESS),
+                    'roles': [{'roleType': 'Incorporator'}],
+                }
+            ],
+        }
+    }
+
+    correct_corp_data(business, filing_rec, correction_filing, _create_filing_meta())
+    session.commit()
+
+    assert session.query(Party).count() == party_count_before
+    assert cod_filing.filing_party_roles.all() == []
+    assert filing_rec.filing_party_roles.all() == []
+
+
+def test_correct_corp_data_relationships_ceased_director_incorporator_no_noa(app, session, business, filing_rec):
+    """Test editing an Incorporator whose Director role is ceased does not trigger NOA or block lear_only."""
+    founding_dt = datetime(2020, 1, 1, 18, 0, 0, tzinfo=timezone.utc)
+    business.founding_date = founding_dt
+    business.save()
+
+    ia_filing = create_filing(business_id=business.id, filing_date=founding_dt)
+    ia_filing._filing_type = 'incorporationApplication'
+    ia_filing.save()
+
+    filing_rec._filing_type = 'correction'
+    filing_rec.save()
+
+    party = Party(first_name='CEASED', last_name='DIR', party_type=Party.PartyTypes.PERSON.value)
+    party.save()
+    business.party_roles.append(PartyRole(
+        role=PartyRole.RoleTypes.DIRECTOR.value,
+        appointment_date=founding_dt,
+        cessation_date=datetime(2021, 1, 1, 18, 0, 0, tzinfo=timezone.utc),
+        party_id=party.id,
+    ))
+    ia_filing.filing_party_roles.append(PartyRole(
+        role=PartyRole.RoleTypes.INCORPORATOR.value,
+        appointment_date=founding_dt,
+        party_id=party.id,
+    ))
+    business.save()
+    ia_filing.save()
+
+    filing_meta = _create_filing_meta()
+    correction_filing = {
+        'correction': {
+            'correctedFilingId': ia_filing.id,
+            'correctedFilingType': 'incorporationApplication',
+            'relationships': [
+                {
+                    'entity': {'identifier': str(party.id), 'givenName': 'Updated', 'familyName': 'Dir'},
+                    'mailingAddress': copy.deepcopy(MAILING_ADDRESS),
+                    'roles': [{'roleType': 'Incorporator'}],
+                }
+            ],
+        }
+    }
+
+    correct_corp_data(business, filing_rec, correction_filing, filing_meta)
+    session.commit()
+
+    assert Party.find_by_id(party.id).first_name == 'UPDATED'
+    assert filing_meta.correction.get('hasNoa') is False
+    assert filing_rec.lear_only is True
