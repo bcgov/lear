@@ -529,7 +529,7 @@ def test_get_business_parties_with_filing_id(session, client, jwt):
     assert rv.status_code == HTTPStatus.OK
     ids_without_filing = {p['officer']['id'] for p in rv.json['parties']}
     assert incorp_only.id not in ids_without_filing
-    assert {dual_party.id, ceased_party.id, migrated_incorp.id} == ids_without_filing
+    assert ids_without_filing == {dual_party.id, ceased_party.id, migrated_incorp.id}
 
     # With all=true&filingId=<id>: includes business (active + ceased) AND filing-scoped roles, deduplicated
     rv = client.get(f'/api/v2/businesses/{identifier}/parties?all=true&filingId={filing.id}', headers=headers)

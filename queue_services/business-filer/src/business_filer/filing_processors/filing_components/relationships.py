@@ -430,6 +430,18 @@ def update_relationships_meta(
                 party_role.meta = _extract_role_meta(party_role.role, role_info)
 
 
+def _upsert_party_address(party: Party, attr_name: str, address_data: dict | None, address_type: str) -> None:
+    """Update an existing party address or create a new one when address_data is provided."""
+    if not address_data:
+        return
+    existing = getattr(party, attr_name)
+    setattr(
+        party,
+        attr_name,
+        update_address(existing, address_data) if existing else create_address(address_data, address_type),
+    )
+
+
 def update_relationship_addresses(
     relationships: list[dict],
     business: Business,
@@ -440,25 +452,13 @@ def update_relationship_addresses(
     Assumption: The structure has already been validated, upon submission.
     """
     for relationship in relationships:
-        if (
-            (existing_party_id := _str_to_int(relationship.get("entity", {}).get("identifier"))) and
-            (party := Party.find_by_id(existing_party_id)) and
-            # FUTURE: rely on api validation to check party is allowed to be updated instead of ignoring the update here
-            _get_party_roles_for_party(business.id, party.id, filing_id)
-        ):
-            if new_delivery_address := relationship.get("deliveryAddress"):
-                if party.delivery_address:
-                    party.delivery_address = update_address(party.delivery_address, new_delivery_address)
-                else:
-                    new_address = create_address(new_delivery_address, Address.DELIVERY)
-                    party.delivery_address = new_address
-
-            if new_mailing_address := relationship.get("mailingAddress"):
-                if party.mailing_address:
-                    party.mailing_address = update_address(party.mailing_address, new_mailing_address)
-                else:
-                    new_address = create_address(new_mailing_address, Address.MAILING)
-                    party.mailing_address = new_address
+        existing_party_id = _str_to_int(relationship.get("entity", {}).get("identifier"))
+        party = Party.find_by_id(existing_party_id) if existing_party_id else None
+        # FUTURE: rely on api validation to check party is allowed to be updated instead of ignoring the update here
+        if not party or not _get_party_roles_for_party(business.id, party.id, filing_id):
+            continue
+        _upsert_party_address(party, "delivery_address", relationship.get("deliveryAddress"), Address.DELIVERY)
+        _upsert_party_address(party, "mailing_address", relationship.get("mailingAddress"), Address.MAILING)
 
 
 def update_relationship_entity_info(

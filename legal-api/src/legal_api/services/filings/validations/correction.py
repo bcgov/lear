@@ -124,10 +124,17 @@ def _get_allowed_correction_relationship_roles(corrected_filing: Filing | None) 
 
 def _get_existing_party_roles_for_correction(
     business_id: int,
-    party_id: int,
+    identifier: str | int | None,
     corrected_filing_id: int | None,
 ) -> list[PartyRole]:
-    """Return all DB PartyRole records (business-scoped and filing-scoped) for a party."""
+    """Return all DB PartyRole records (business-scoped and filing-scoped) for a party identifier."""
+    if not identifier:
+        return []
+    try:
+        party_id = int(identifier)
+    except (ValueError, TypeError):
+        return []
+
     roles = list(PartyRole.get_party_roles_by_party_id(business_id, party_id))
     if corrected_filing_id:
         existing_ids = {r.id for r in roles}
@@ -184,7 +191,7 @@ def _validate_correction_relationships(
 ) -> list[dict]:
     """Validate duplicate identifiers, dual-role person/org conflicts, and Incorporator date rules."""
     msg = []
-    relationships = filing_dict.get("filing", {}).get("correction", {}).get("relationships") or []
+    relationships = filing_dict.get("filing", {}).get("correction", {}).get("relationships", [])
     corrected_filing_id = corrected_filing.id if corrected_filing else None
     seen_identifiers: set[str] = set()
 
@@ -192,28 +199,22 @@ def _validate_correction_relationships(
         path = f"/filing/correction/relationships/{idx}"
         entity = relationship.get("entity", {})
         identifier = entity.get("identifier")
+        id_str = str(identifier) if identifier else ""
 
-        existing_db_roles: list[PartyRole] = []
-        if identifier:
-            id_str = str(identifier)
-            if id_str in seen_identifiers:
-                msg.append({
-                    "error": _(
-                        "Duplicate relationship identifier is not allowed; "
-                        "combine all roles for the same party under a single relationship."
-                    ),
-                    "path": f"{path}/entity/identifier",
-                })
-            else:
-                seen_identifiers.add(id_str)
+        if id_str and id_str in seen_identifiers:
+            msg.append({
+                "error": _(
+                    "Duplicate relationship identifier is not allowed; "
+                    "combine all roles for the same party under a single relationship."
+                ),
+                "path": f"{path}/entity/identifier",
+            })
+        elif id_str:
+            seen_identifiers.add(id_str)
 
-            try:
-                existing_db_roles = _get_existing_party_roles_for_correction(
-                    business.id, int(identifier), corrected_filing_id
-                )
-            except (ValueError, TypeError):
-                existing_db_roles = []
-
+        existing_db_roles = _get_existing_party_roles_for_correction(
+            business.id, identifier, corrected_filing_id
+        )
         submitted_role_values = {
             (r.get("roleType") or "").lower().replace(" ", "_")
             for r in relationship.get("roles", [])
@@ -229,7 +230,7 @@ def _validate_correction_relationships(
             })
 
         for role_idx, role in enumerate(relationship.get("roles", [])):
-            if (role.get("roleType") or "").lower() == PartyRole.RoleTypes.INCORPORATOR.value:
+            if role.get("roleType", "").lower() == PartyRole.RoleTypes.INCORPORATOR.value:
                 msg.extend(_validate_incorporator_role_dates(
                     business, role, f"{path}/roles/{role_idx}", existing_db_roles
                 ))
