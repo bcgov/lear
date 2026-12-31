@@ -192,14 +192,14 @@ def _validate_correction_relationships(
     """Validate duplicate identifiers, dual-role person/org conflicts, and Incorporator date rules."""
     msg = []
     relationships = filing_dict.get("filing", {}).get("correction", {}).get("relationships", [])
-    corrected_filing_id = corrected_filing.id if corrected_filing else None
+    corrected_filing_id = getattr(corrected_filing, "id", None)
     seen_identifiers: set[str] = set()
 
     for idx, relationship in enumerate(relationships):
         path = f"/filing/correction/relationships/{idx}"
         entity = relationship.get("entity", {})
-        identifier = entity.get("identifier")
-        id_str = str(identifier) if identifier else ""
+        identifier = entity.get("identifier", "")
+        id_str = str(identifier)
 
         if id_str and id_str in seen_identifiers:
             msg.append({
@@ -216,7 +216,7 @@ def _validate_correction_relationships(
             business.id, identifier, corrected_filing_id
         )
         submitted_role_values = {
-            (r.get("roleType") or "").lower().replace(" ", "_")
+            r.get("roleType", "").lower().replace(" ", "_")
             for r in relationship.get("roles", [])
         }
         existing_role_values = {r.role for r in existing_db_roles}
