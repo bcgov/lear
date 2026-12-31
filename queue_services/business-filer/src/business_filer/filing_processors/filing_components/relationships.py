@@ -165,10 +165,67 @@ def _str_to_upper(str: str | None) -> str:
     return None
 
 
+def _get_party_roles_for_party(
+    business_id: int,
+    party_id: int,
+    filing_id: int | None = None,
+) -> list[PartyRole]:
+    """Return PartyRole rows for a party across business_id and (for Incorporators) filing_id."""
+    roles = list(PartyRole.get_party_roles_by_party_id(business_id, party_id))
+    if filing_id:
+        existing_ids = {r.id for r in roles}
+        filing_roles = PartyRole.get_party_roles_by_filing(
+            filing_id,
+            datetime.datetime.now(datetime.UTC).date(),
+            role=PartyRole.RoleTypes.INCORPORATOR.value,
+        )
+        roles.extend(r for r in filing_roles if r.party_id == party_id and r.id not in existing_ids)
+    return roles
+
+
+def _has_creatable_roles(roles: list[dict], is_correction: bool, filing_id: int | None) -> bool:
+    """Return True if at least one role in the list will be created (avoids orphaned Party rows)."""
+    return any(
+        not r.get("cessationDate") and not (
+            is_correction
+            and filing_id is None
+            and RELATIONSHIP_ROLE_CONVERTER.get(r.get("roleType", "").lower(), "")
+            == PartyRole.RoleTypes.INCORPORATOR.value
+        )
+        for r in roles
+    )
+
+
+def _attach_party_role(
+    party_role: PartyRole,
+    business: Business,
+    filing: Filing,
+    filing_id: int | None = None,
+) -> None:
+    """Attach a newly created PartyRole to the appropriate filing or business."""
+    if filing.filing_type == "correction" and party_role.role == PartyRole.RoleTypes.INCORPORATOR.value:
+        if filing_id is None:
+            return
+        party_role.appointment_date = business.founding_date
+        party_role.filing_id = filing_id
+        db.session.add(party_role)
+        return
+
+    if party_role.role in [
+        PartyRole.RoleTypes.COMPLETING_PARTY.value,
+        PartyRole.RoleTypes.INCORPORATOR.value,
+        PartyRole.RoleTypes.APPLICANT.value,
+    ]:
+        filing.filing_party_roles.append(party_role)
+    else:
+        business.party_roles.append(party_role)
+
+
 def create_relationships(relationships: list[dict],
                         business: Business,
                         filing: Filing,
-                        role_class: PartyClassType | None = None) -> list | None:
+                        role_class: PartyClassType | None = None,
+                        filing_id: int | None = None) -> list | None:
     """Create new party and party roles for a business.
 
     Assumption: The structure has already been validated, upon submission.
@@ -177,11 +234,13 @@ def create_relationships(relationships: list[dict],
     Relationships with existing records will be ignored.
     """
     err = []
+    is_correction = filing.filing_type == "correction"
 
     # Only create new records for relationships without an existing id
     if relationships:
         try:
             for relationship_info in relationships:
+                roles_to_process = relationship_info.get("roles", [])
                 party_id = _str_to_int(relationship_info.get("entity", {}).get("identifier"))
                 if party_id:
                     party = Party.find_by_id(party_id)
@@ -189,28 +248,25 @@ def create_relationships(relationships: list[dict],
                         # ignore updates for unknown party id
                         continue
                 else:
+                    if not _has_creatable_roles(roles_to_process, is_correction, filing_id):
+                        continue
                     party = _create_party(relationship_info)
 
-                party_roles: list[PartyRole] = PartyRole.get_party_roles_by_party_id(business.id, party.id)
+                party_roles: list[PartyRole] = _get_party_roles_for_party(business.id, party.id, filing_id)
                 # FUTURE: rely on api validation to check existing party is allowed to be updated instead of ignoring the update here
                 if not party_roles and party_id:
                     # ignore updates
                     continue
 
                 active_party_role_types = [party_role.role for party_role in party_roles if party_role.cessation_date is None]
-                for role_info in relationship_info.get("roles", []):
+                for role_info in roles_to_process:
                     role_type = RELATIONSHIP_ROLE_CONVERTER.get(role_info.get("roleType", "").lower(), "")
                     if role_type not in active_party_role_types and not role_info.get("cessationDate"):
                         party_role = _create_role(party=party,
                                                   role_info=role_info,
                                                   default_appointment=filing.effective_date,
                                                   role_class=role_class)
-                        if party_role.role in [PartyRole.RoleTypes.COMPLETING_PARTY.value,
-                                               PartyRole.RoleTypes.INCORPORATOR.value,
-                                               PartyRole.RoleTypes.APPLICANT.value]:
-                            filing.filing_party_roles.append(party_role)
-                        else:
-                            business.party_roles.append(party_role)
+                        _attach_party_role(party_role, business, filing, filing_id)
         except KeyError:
             err.append(
                 {"error_code": "FILER_UNABLE_TO_SAVE_PARTIES",
@@ -374,7 +430,11 @@ def update_relationships_meta(
                 party_role.meta = _extract_role_meta(party_role.role, role_info)
 
 
-def update_relationship_addresses(relationships: list[dict], business: Business) -> None:
+def update_relationship_addresses(
+    relationships: list[dict],
+    business: Business,
+    filing_id: int | None = None,
+) -> None:
     """Update the relationship addresses for existing party relationships.
     
     Assumption: The structure has already been validated, upon submission.
@@ -384,7 +444,7 @@ def update_relationship_addresses(relationships: list[dict], business: Business)
             (existing_party_id := _str_to_int(relationship.get("entity", {}).get("identifier"))) and
             (party := Party.find_by_id(existing_party_id)) and
             # FUTURE: rely on api validation to check party is allowed to be updated instead of ignoring the update here
-            PartyRole.get_party_roles_by_party_id(business.id, party.id)
+            _get_party_roles_for_party(business.id, party.id, filing_id)
         ):
             if new_delivery_address := relationship.get("deliveryAddress"):
                 if party.delivery_address:
@@ -401,7 +461,11 @@ def update_relationship_addresses(relationships: list[dict], business: Business)
                     party.mailing_address = new_address
 
 
-def update_relationship_entity_info(relationships: list[dict], business: Business) -> None:
+def update_relationship_entity_info(
+    relationships: list[dict],
+    business: Business,
+    filing_id: int | None = None,
+) -> None:
     """Update the party info for existing relationships.
     
     Assumption: The structure has already been validated, upon submission.
@@ -411,7 +475,7 @@ def update_relationship_entity_info(relationships: list[dict], business: Busines
             (existing_party_id := _str_to_int(relationship.get("entity", {}).get("identifier"))) and
             (party := Party.find_by_id(existing_party_id)) and
             # FUTURE: rely on api validation to check party is allowed to be updated instead of ignoring the update here
-            PartyRole.get_party_roles_by_party_id(business.id, party.id)
+            _get_party_roles_for_party(business.id, party.id, filing_id)
         ):
             org_name = _str_to_upper(relationship["entity"].get("businessName", ""))
             party_type = Party.PartyTypes.ORGANIZATION.value if org_name else Party.PartyTypes.PERSON.value
